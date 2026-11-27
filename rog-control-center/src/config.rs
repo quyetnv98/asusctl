@@ -16,6 +16,9 @@ pub struct Config {
     #[serde(default)]
     pub enable_autostart: bool,
     #[serde(default)]
+    /// Unused on the ga502iu branch (COSMIC has no GlobalShortcuts portal);
+    /// kept so existing config files keep loading. Bind the ROG key to
+    /// `rog-control-center --toggle` in the desktop shortcut settings instead.
     pub enable_global_shortcut: bool,
     pub ac_command: String,
     pub bat_command: String,

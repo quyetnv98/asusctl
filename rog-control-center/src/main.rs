@@ -12,7 +12,6 @@ use rog_control_center::config::Config;
 use rog_control_center::error::Result;
 use rog_control_center::notify::start_notifications;
 use rog_control_center::print_versions;
-use rog_control_center::shortcuts::EnableMode;
 use rog_control_center::tray::init_tray;
 use rog_control_center::window::{WindowCommand, WindowController};
 use rog_control_center::zbus_proxies::{
@@ -59,9 +58,14 @@ fn main() -> Result<()> {
         if let Ok(proxy) = ROGCCZbusProxyBlocking::new(&user_con)
             && let Ok(state) = proxy.state()
         {
-            info!("App is already running: {state:?}, opening the window");
             // if there is a proxy connection assume the app is already running
-            proxy.set_state(AppState::MainWindowShouldOpen)?;
+            let next = if cli_parsed.toggle && state == AppState::MainWindowOpen {
+                AppState::MainWindowShouldClose
+            } else {
+                AppState::MainWindowShouldOpen
+            };
+            info!("App is already running: {state:?}, requesting {next:?}");
+            proxy.set_state(next)?;
             std::process::exit(0);
         }
     }
@@ -160,19 +164,6 @@ fn main() -> Result<()> {
 
     let window = WindowController::new(config.clone(), app_state.clone());
 
-    let shortcut_service = {
-        let service = rog_control_center::shortcuts::start(rt.handle(), &window);
-        let handle = service.handle();
-        window.set_shortcuts(handle.clone());
-        if config.lock().is_ok_and(|c| c.enable_global_shortcut) {
-            let restore = handle.clone();
-            rt.spawn(async move {
-                restore.enable(EnableMode::Restore).await;
-            });
-        }
-        Some(service)
-    };
-
     if enable_tray_icon {
         init_tray(
             supported_properties,
@@ -182,7 +173,6 @@ fn main() -> Result<()> {
         );
     }
 
-    let shortcuts = shortcut_service.as_ref().map(|service| service.handle());
     thread::spawn(move || {
         let mut state = AppState::StartingUp;
         loop {
@@ -195,16 +185,15 @@ fn main() -> Result<()> {
             sleep(Duration::from_millis(300));
             if state == AppState::MainWindowShouldOpen {
                 window.request(WindowCommand::Show);
+            } else if state == AppState::MainWindowShouldClose {
+                window.request(WindowCommand::Hide);
             } else if state == AppState::QuitApp {
                 window.request(WindowCommand::Quit);
                 break;
             } else if state != AppState::MainWindowOpen
                 && let Ok(config) = config.lock()
             {
-                let shortcut_alive = shortcuts
-                    .as_ref()
-                    .is_some_and(|s| s.status().keeps_alive(config.enable_global_shortcut));
-                if !config.run_in_background && !shortcut_alive {
+                if !config.run_in_background {
                     window.request(WindowCommand::Quit);
                     break;
                 }
@@ -215,13 +204,7 @@ fn main() -> Result<()> {
     if let Err(e) = slint::run_event_loop_until_quit() {
         error!("Slint event loop error: {e:?}");
     }
-    // Restore the outer Tokio context before awaiting a task owned by the
-    // application runtime, then stop that runtime only after the portal
-    // session has been closed.
     drop(_enter);
-    if let Some(service) = shortcut_service {
-        rt.block_on(service.shutdown());
-    }
     rt.shutdown_background();
     Ok(())
 }

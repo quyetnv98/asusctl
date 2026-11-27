@@ -1,12 +1,11 @@
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex};
 
 use log::error;
 use slint::ComponentHandle;
 
 use crate::MainWindow;
 use crate::config::Config;
-use crate::shortcuts::ShortcutHandle;
 use crate::ui::setup_window;
 use crate::zbus_proxies::AppState;
 
@@ -22,6 +21,7 @@ thread_local! {
 #[derive(Debug, Clone, Copy)]
 pub enum WindowCommand {
     Show,
+    Hide,
     Toggle,
     Quit,
 }
@@ -29,13 +29,9 @@ pub enum WindowCommand {
 #[derive(Clone)]
 pub struct WindowController(Arc<Inner>);
 
-#[derive(Clone)]
-pub(crate) struct WeakWindowController(Weak<Inner>);
-
 struct Inner {
     config: Arc<Mutex<Config>>,
     app_state: Arc<Mutex<AppState>>,
-    shortcuts: OnceLock<ShortcutHandle>,
 }
 
 struct WindowState {
@@ -48,20 +44,7 @@ impl WindowController {
         Self(Arc::new(Inner {
             config,
             app_state,
-            shortcuts: OnceLock::new(),
         }))
-    }
-
-    /// Injects the shortcut service handle once. Must be called before the
-    /// window is first shown, or the settings page is built without it.
-    pub fn set_shortcuts(&self, shortcuts: ShortcutHandle) {
-        if self.0.shortcuts.set(shortcuts).is_err() {
-            error!("Shortcut handle already set");
-        }
-    }
-
-    pub(crate) fn downgrade(&self) -> WeakWindowController {
-        WeakWindowController(Arc::downgrade(&self.0))
     }
 
     pub fn request(&self, command: WindowCommand) {
@@ -79,6 +62,7 @@ impl WindowController {
 
             match command {
                 WindowCommand::Show => self.show(state),
+                WindowCommand::Hide => self.hide(state),
                 WindowCommand::Toggle => {
                     if state.ui.as_ref().is_some_and(|ui| ui.window().is_visible()) {
                         self.hide(state);
@@ -99,7 +83,6 @@ impl WindowController {
             let ui = setup_window(
                 self.0.config.clone(),
                 self.0.app_state.clone(),
-                self.0.shortcuts.get().cloned(),
             );
             let app_state = self.0.app_state.clone();
             ui.window().on_close_requested(move || {
@@ -139,18 +122,15 @@ impl WindowController {
 
     fn hide(&self, state: &WindowState) {
         let Some(ui) = state.ui.as_ref() else {
+            // Nothing to hide; settle the state so a pending
+            // MainWindowShouldClose does not get re-requested forever.
+            set_app_state(&self.0.app_state, AppState::MainWindowClosed);
             return;
         };
         match ui.window().hide() {
             Ok(()) => set_app_state(&self.0.app_state, AppState::MainWindowClosed),
             Err(err) => error!("Failed to hide window: {err}"),
         }
-    }
-}
-
-impl WeakWindowController {
-    pub(crate) fn upgrade(&self) -> Option<WindowController> {
-        self.0.upgrade().map(WindowController)
     }
 }
 

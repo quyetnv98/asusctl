@@ -73,10 +73,53 @@ fn read_icon(file: &Path) -> Icon {
     }
 }
 
+/// Side length of the PNG used for the "Open" menu entry.
+const MENU_ICON_SIZE: u32 = 32;
+
+/// Encode a tray pixmap (ARGB32, network byte order) as a small PNG for menu
+/// items. The menu then shows the same icon as the tray, independent of
+/// whether the user's icon theme ships `rog-control-center`.
+fn menu_png(icon: &Icon) -> Vec<u8> {
+    let mut rgba = icon.data.clone();
+    for px in rgba.chunks_exact_mut(4) {
+        // undo the ARGB rotation done in `read_icon`
+        let argb = u32::from_be_bytes([px[0], px[1], px[2], px[3]]);
+        px.copy_from_slice(&argb.rotate_left(8).to_be_bytes());
+    }
+    let Some(img) = image::RgbaImage::from_raw(icon.width as u32, icon.height as u32, rgba)
+    else {
+        return Vec::new();
+    };
+    let small = image::imageops::resize(
+        &img,
+        MENU_ICON_SIZE,
+        MENU_ICON_SIZE,
+        image::imageops::FilterType::Triangle,
+    );
+    let mut out = std::io::Cursor::new(Vec::new());
+    match small.write_to(&mut out, image::ImageFormat::Png) {
+        Ok(()) => out.into_inner(),
+        Err(e) => {
+            log::warn!("Could not encode menu icon: {e}");
+            Vec::new()
+        }
+    }
+}
+
 struct AsusTray {
     current_title: String,
     current_icon: Icon,
+    /// PNG of `current_icon` for menu entries
+    current_menu_icon: Vec<u8>,
     window: WindowController,
+}
+
+impl AsusTray {
+    fn set_icon(&mut self, icon: Icon, title: String) {
+        self.current_menu_icon = menu_png(&icon);
+        self.current_icon = icon;
+        self.current_title = title;
+    }
 }
 
 impl ksni::Tray for AsusTray {
@@ -100,8 +143,8 @@ impl ksni::Tray for AsusTray {
         use ksni::menu::*;
         vec![
             StandardItem {
-                label: "Open ROGCC".into(),
-                icon_name: "rog-control-center".into(),
+                label: "Open ROG Control Center".into(),
+                icon_data: self.current_menu_icon.clone(),
                 activate: Box::new(move |s: &mut AsusTray| {
                     s.window.request(WindowCommand::Show);
                 }),
@@ -110,7 +153,7 @@ impl ksni::Tray for AsusTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Quit ROGCC".into(),
+                label: "Quit ROG Control Center".into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|s: &mut AsusTray| {
                     s.window.request(WindowCommand::Quit);
@@ -171,6 +214,7 @@ pub fn init_tray(
         let tray_init = AsusTray {
             current_title: TRAY_LABEL.to_string(),
             current_icon: ICONS.rog_red.clone(),
+            current_menu_icon: menu_png(&ICONS.rog_red),
             window,
         };
 
@@ -192,11 +236,8 @@ pub fn init_tray(
         // Set initial state from the channel's current value
         let power = *gpu_status.borrow_and_update();
         let (icon, title) = map_power_to_icon(power, gpu_mode(power), &ICONS);
-        tray.update(|tray: &mut AsusTray| {
-            tray.current_icon = icon;
-            tray.current_title = title;
-        })
-        .await;
+        tray.update(|tray: &mut AsusTray| tray.set_icon(icon, title))
+            .await;
 
         // Update the tray icon whenever the dGPU status monitor publishes a
         // change. The timer wakes the loop even when the GPU status is
@@ -212,11 +253,8 @@ pub fn init_tray(
                     }
                     let power = *gpu_status.borrow_and_update();
                     let (icon, title) = map_power_to_icon(power, gpu_mode(power), &ICONS);
-                    tray.update(|tray: &mut AsusTray| {
-                        tray.current_icon = icon;
-                        tray.current_title = title;
-                    })
-                    .await;
+                    tray.update(|tray: &mut AsusTray| tray.set_icon(icon, title))
+                        .await;
                 }
                 _ = config_check.tick() => {}
             }
@@ -285,6 +323,22 @@ mod tests {
     fn title_reports_mode_and_power() {
         let (_, title) = map_power_to_icon(GfxPower::Suspended, "Optimus", &icons());
         assert_eq!(title, "ROG: gpu mode = Optimus, gpu power = suspended");
+    }
+
+    #[test]
+    fn menu_png_round_trips_the_tray_pixmap() {
+        // one opaque red pixel in the tray's ARGB layout
+        let argb = Icon {
+            width: 1,
+            height: 1,
+            data: vec![255, 255, 0, 0],
+        };
+        let png = menu_png(&argb);
+        let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(img.dimensions(), (MENU_ICON_SIZE, MENU_ICON_SIZE));
+        assert_eq!(img.get_pixel(0, 0).0, [255, 0, 0, 255]);
     }
 
     #[test]

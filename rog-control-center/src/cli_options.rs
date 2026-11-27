@@ -24,4 +24,8 @@ pub struct CliStart {
     /// indicate that the app was launched via autostart
     #[argh(switch)]
     pub autostart: bool,
+    /// show the window, or hide it if it is already shown (bind the ROG key
+    /// to `rog-control-center --toggle` in the desktop's shortcut settings)
+    #[argh(switch)]
+    pub toggle: bool,
 }

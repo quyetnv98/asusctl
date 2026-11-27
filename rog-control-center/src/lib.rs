@@ -10,7 +10,6 @@ pub mod cli_options;
 pub mod config;
 pub mod error;
 pub mod notify;
-pub mod shortcuts;
 pub mod tray;
 pub mod types;
 pub mod ui;

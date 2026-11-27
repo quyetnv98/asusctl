@@ -19,7 +19,6 @@ console-subscriber = { workspace = true, optional = true }
 
 ksni.workspace = true
 image.workspace = true
-ashpd.workspace = true
 
 asusd = { path = "../asusd" }
 config-traits = { path = "../config-traits" }

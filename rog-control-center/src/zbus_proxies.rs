@@ -17,6 +17,8 @@ pub enum AppState {
     StartingUp = 3,
     QuitApp = 4,
     LockFailed = 5,
+    /// If the app is running, hide the main window (`--toggle`)
+    MainWindowShouldClose = 6,
 }
 
 pub struct ROGCCZbus {
