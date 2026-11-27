@@ -176,7 +176,7 @@ impl AuraZbus {
         }
 
         self.0
-            .write_effect_and_apply(config.led_type, &effect)
+            .write_effect_and_apply(&effect)
             .await?;
         if config.brightness == LedBrightness::Off {
             config.brightness = LedBrightness::Med;
@@ -338,7 +338,6 @@ impl CtrlTask for AuraZbus {
 
 impl Reloadable for AuraZbus {
     async fn reload(&mut self) -> Result<(), RogError> {
-        self.0.fix_ally_power().await?;
         let mut config = self.0.lock_config().await;
         debug!("reloading power states");
         self.0

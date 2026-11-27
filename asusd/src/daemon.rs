@@ -6,10 +6,8 @@ use ::zbus::Connection;
 use asusd::asus_armoury::{ArmouryAttributeRegistry, start_attributes_zbus};
 use asusd::aura_manager::DeviceManager;
 use asusd::config::Config;
-use asusd::ctrl_backlight::CtrlBacklight;
 use asusd::ctrl_fancurves::CtrlFanCurveZbus;
 use asusd::ctrl_platform::CtrlPlatform;
-use asusd::ctrl_xgm_led::CtrlXgmLed;
 use asusd::{CtrlTask, DBUS_NAME, Reloadable, ZbusRun, print_board_info, start_tasks};
 use config_traits::{StdConfig, StdConfigLoad2};
 use log::{error, info, warn};
@@ -47,8 +45,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     info!("       daemon v{}", asusd::VERSION);
-    info!("    rog-anime v{}", rog_anime::VERSION);
-    info!("    rog-slash v{}", rog_slash::VERSION);
     info!("     rog-aura v{}", rog_aura::VERSION);
     info!(" rog-profiles v{}", rog_profiles::VERSION);
     info!("rog-platform v{}", rog_platform::VERSION);
@@ -114,18 +110,6 @@ async fn start_daemon() -> Result<(), Box<dyn Error>> {
         }
     };
 
-    match CtrlBacklight::new(config.clone()) {
-        Ok(backlight) => {
-            info!("Backlight: found supported backlight");
-            backlight.start_watch_primary().await?;
-            backlight.add_to_server(&mut server).await;
-            info!("Backlight: initialized");
-        }
-        Err(err) => {
-            error!("Backlight: {}", err);
-        }
-    }
-
     match CtrlPlatform::new(
         platform,
         power,
@@ -151,16 +135,6 @@ async fn start_daemon() -> Result<(), Box<dyn Error>> {
     let _ = DeviceManager::new(server.clone()).await?;
 
     info!("DeviceManager initialized");
-
-    // XG Mobile LED (non-fatal if not attached)
-    match CtrlXgmLed::try_new(config.clone()) {
-        Ok(Some(ctrl)) => {
-            info!("XG Mobile LED: found and initialized");
-            ctrl.add_to_server(&mut server).await;
-        }
-        Ok(None) => info!("XG Mobile LED: not present"),
-        Err(e) => error!("XG Mobile LED: {e}"),
-    }
 
     // Request dbus name after finishing initalizing all functions
     server.request_name(DBUS_NAME).await?;

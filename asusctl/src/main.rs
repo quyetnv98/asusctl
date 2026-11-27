@@ -1,47 +1,28 @@
-use std::convert::TryFrom;
-use std::path::Path;
 use std::process::Command;
-use std::thread::sleep;
 
-use anime_cli::{AnimeActions, AnimeCommand};
-use aura_cli::{LedPowerCommand1, LedPowerCommand2};
+use aura_cli::LedPowerCommand;
 use dmi_id::DMIID;
 use env_logger::Env;
 use fan_curve_cli::FanCurveCommand;
 use log::{error, info};
-use rog_anime::usb::get_anime_type;
-use rog_anime::{AnimTime, AnimeDataBuffer, AnimeDiagonal, AnimeGif, AnimeImage, AnimeType, Vec2};
-use rog_aura::keyboard::{AuraPowerState, LaptopAuraPower};
-use rog_aura::{self, AuraEffect, PowerZones};
+use rog_aura::PowerZones;
+use rog_aura::keyboard::AuraPowerState;
 use rog_dbus::asus_armoury::AsusArmouryProxyBlocking;
 use rog_dbus::find_iface_blocking;
 use rog_dbus::list_iface_blocking;
-use rog_dbus::scsi_aura::ScsiAuraProxyBlocking;
-use rog_dbus::zbus_anime::AnimeProxyBlocking;
 use rog_dbus::zbus_aura::AuraProxyBlocking;
-use rog_dbus::zbus_backlight::BacklightProxyBlocking;
 use rog_dbus::zbus_fan_curves::FanCurvesProxyBlocking;
 use rog_dbus::zbus_platform::PlatformProxyBlocking;
-use rog_platform::asus_armoury::FirmwareAttributeType;
 use rog_platform::platform::{PlatformProfile, Properties};
 use rog_profiles::error::ProfileError;
-use rog_scsi::AuraMode;
 use ron::ser::PrettyConfig;
-use scsi_cli::ScsiCommand;
 use zbus::blocking::Connection;
 
 use crate::cli_opts::*;
-use crate::slash_cli::{
-    SlashCommand, SlashSubCommand, handle_slash_get, handle_slash_list, handle_slash_set,
-};
 
-mod anime_cli;
 mod aura_cli;
 mod cli_opts;
 mod fan_curve_cli;
-mod scsi_cli;
-mod slash_cli;
-mod xgm_led_cli;
 
 fn main() {
     // Ensure tracing spans are quiet by default unless user overrides
@@ -153,20 +134,13 @@ fn do_parsed(
 ) -> Result<(), Box<dyn std::error::Error>> {
     match &parsed.command {
         CliCommand::Aura(a) => match &a.command {
-            crate::cli_opts::AuraSubCommand::Effect(mode) => handle_led_mode(mode)?,
-            crate::cli_opts::AuraSubCommand::PowerTuf(pow) => handle_led_power1(pow)?,
-            crate::cli_opts::AuraSubCommand::Power(pow) => handle_led_power2(pow)?,
+            crate::cli_opts::AuraSubCommand::Power(pow) => handle_led_power(pow)?,
         },
         CliCommand::Brightness(cmd) => handle_brightness(cmd)?,
         CliCommand::Profile(cmd) => handle_throttle_profile(&conn, supported_properties, cmd)?,
         CliCommand::FanCurve(cmd) => handle_fan_curve(&conn, cmd)?,
-        CliCommand::Anime(cmd) => handle_anime(cmd)?,
-        CliCommand::Slash(cmd) => handle_slash(cmd)?,
-        CliCommand::Scsi(cmd) => handle_scsi(cmd)?,
-        CliCommand::Armoury(cmd) => handle_armoury_command(cmd, &conn)?,
-        CliCommand::Backlight(cmd) => handle_backlight(cmd)?,
+        CliCommand::Armoury(cmd) => handle_armoury_command(cmd)?,
         CliCommand::Battery(cmd) => handle_battery(cmd, &conn)?,
-        CliCommand::XgmLed(cmd) => xgm_led_cli::handle_xgm_led(&cmd.command)?,
         CliCommand::Info(info_opt) => {
             handle_info(info_opt, supported_interfaces, supported_properties)?
         }
@@ -218,58 +192,16 @@ fn handle_info(
             supported_properties
         );
         if let Ok(aura) = find_iface_blocking::<AuraProxyBlocking>("xyz.ljones.Aura") {
-            // TODO: multiple RGB check
             if let Some(first_aura) = aura.first() {
                 let bright = first_aura.supported_brightness()?;
-                let modes = first_aura.supported_basic_modes()?;
-                let zones = first_aura.supported_basic_zones()?;
-                let power = first_aura.supported_power_zones()?;
+                let power = first_aura.led_power()?;
                 println!("Supported Keyboard Brightness:\n{:#?}", bright);
-                println!("Supported Aura Modes:\n{:#?}", modes);
-                println!("Supported Aura Zones:\n{:#?}", zones);
-                println!("Supported Aura Power Zones:\n{:#?}", power);
+                println!("Keyboard Power States:\n{:#?}", power.states);
             } else {
                 println!("No aura interface found");
             }
         } else {
             println!("No aura interface found");
-        }
-    }
-
-    Ok(())
-}
-
-fn handle_backlight(cmd: &BacklightCommand) -> Result<(), Box<dyn std::error::Error>> {
-    if cmd.screenpad_brightness.is_none()
-        && cmd.screenpad_gamma.is_none()
-        && cmd.sync_screenpad_brightness.is_none()
-    {
-        let backlights = find_iface_blocking::<BacklightProxyBlocking>("xyz.ljones.Backlight")?;
-        for backlight in backlights {
-            println!("Current screenpad settings:");
-            println!("  Brightness: {}", backlight.screenpad_brightness()?);
-            println!("  Gamma: {}", backlight.screenpad_gamma()?);
-            println!(
-                "  Sync with primary: {}",
-                backlight.screenpad_sync_with_primary()?
-            );
-        }
-
-        return Ok(());
-    }
-
-    let backlights = find_iface_blocking::<BacklightProxyBlocking>("xyz.ljones.Backlight")?;
-    for backlight in backlights {
-        if let Some(brightness) = cmd.screenpad_brightness {
-            backlight.set_screenpad_brightness(brightness)?;
-        }
-
-        if let Some(gamma) = cmd.screenpad_gamma {
-            backlight.set_screenpad_gamma(gamma.to_string().as_str())?;
-        }
-
-        if let Some(sync) = cmd.sync_screenpad_brightness {
-            backlight.set_screenpad_sync_with_primary(sync)?;
         }
     }
 
@@ -318,463 +250,41 @@ fn handle_brightness(cmd: &BrightnessCommand) -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
-fn handle_anime(cmd: &AnimeCommand) -> Result<(), Box<dyn std::error::Error>> {
-    if cmd.command.is_none()
-        && cmd.enable_display.is_none()
-        && cmd.enable_powersave_anim.is_none()
-        && cmd.brightness.is_none()
-        && cmd.off_when_lid_closed.is_none()
-        && cmd.off_when_suspended.is_none()
-        && cmd.off_when_unplugged.is_none()
-        && cmd.off_with_his_head.is_none()
-        && !cmd.clear
-    {
-        println!("Missing arg or command; run 'asusctl anime --help' for usage");
-    }
-
-    let animes = find_iface_blocking::<AnimeProxyBlocking>("xyz.ljones.Anime").map_err(|e| {
-        error!("Did not find any interface for xyz.ljones.Anime: {e:?}");
-        e
-    })?;
-
-    for proxy in animes {
-        if let Some(enable) = cmd.enable_display {
-            proxy.set_enable_display(enable)?;
-        }
-        if let Some(enable) = cmd.enable_powersave_anim {
-            proxy.set_builtins_enabled(enable)?;
-        }
-        if let Some(bright) = cmd.brightness {
-            proxy.set_brightness(bright)?;
-        }
-        if let Some(enable) = cmd.off_when_lid_closed {
-            proxy.set_off_when_lid_closed(enable)?;
-        }
-        if let Some(enable) = cmd.off_when_suspended {
-            proxy.set_off_when_suspended(enable)?;
-        }
-        if let Some(enable) = cmd.off_when_unplugged {
-            proxy.set_off_when_unplugged(enable)?;
-        }
-        if cmd.off_with_his_head.is_some() {
-            println!("Did Alice _really_ make it back from Wonderland?");
-        }
-
-        let mut anime_type = get_anime_type();
-        if let AnimeType::Unsupported = anime_type
-            && let Some(model) = cmd.override_type
-        {
-            anime_type = model;
-        }
-
-        if cmd.clear {
-            let data = vec![255u8; anime_type.data_length()];
-            let tmp = AnimeDataBuffer::from_vec(anime_type, data)?;
-            proxy.write(tmp)?;
-        }
-
-        if let Some(action) = cmd.command.as_ref() {
-            match action {
-                AnimeActions::Image(image) => {
-                    if image.path.is_empty() {
-                        println!(
-                            "Missing arg or command; run 'asusctl anime image --help' for usage"
-                        );
-                        return Ok(());
-                    }
-                    verify_brightness(image.bright);
-
-                    let matrix = AnimeImage::from_png(
-                        Path::new(&image.path),
-                        image.scale,
-                        image.angle,
-                        Vec2::new(image.x_pos, image.y_pos),
-                        image.bright,
-                        anime_type,
-                    )?;
-
-                    proxy.write(<AnimeDataBuffer>::try_from(&matrix)?)?;
-                }
-                AnimeActions::PixelImage(image) => {
-                    if image.path.is_empty() {
-                        println!(
-                            "Missing arg or command; run 'asusctl anime pixel-image --help' for usage"
-                        );
-                        return Ok(());
-                    }
-                    verify_brightness(image.bright);
-
-                    let matrix =
-                        AnimeDiagonal::from_png(Path::new(&image.path), image.bright, anime_type)?;
-
-                    proxy.write(matrix.into_data_buffer(anime_type)?)?;
-                }
-                AnimeActions::Gif(gif) => {
-                    if gif.path.is_empty() {
-                        println!(
-                            "Missing arg or command; run 'asusctl anime gif --help' for usage"
-                        );
-                        return Ok(());
-                    }
-                    verify_brightness(gif.bright);
-
-                    let matrix = AnimeGif::from_gif(
-                        Path::new(&gif.path),
-                        gif.scale,
-                        gif.angle,
-                        Vec2::new(gif.x_pos, gif.y_pos),
-                        AnimTime::Count(1),
-                        gif.bright,
-                        anime_type,
-                    )?;
-
-                    let mut loops = gif.loops as i32;
-                    loop {
-                        for frame in matrix.frames() {
-                            proxy.write(frame.frame().clone())?;
-                            sleep(frame.delay());
-                        }
-                        if loops >= 0 {
-                            loops -= 1;
-                        }
-                        if loops == 0 {
-                            break;
-                        }
-                    }
-                }
-                AnimeActions::PixelGif(gif) => {
-                    if gif.path.is_empty() {
-                        println!(
-                            "Missing arg or command; run 'asusctl anime pixel-gif --help' for usage"
-                        );
-                        return Ok(());
-                    }
-                    verify_brightness(gif.bright);
-
-                    let matrix = AnimeGif::from_diagonal_gif(
-                        Path::new(&gif.path),
-                        AnimTime::Count(1),
-                        gif.bright,
-                        anime_type,
-                    )?;
-
-                    let mut loops = gif.loops as i32;
-                    loop {
-                        for frame in matrix.frames() {
-                            proxy.write(frame.frame().clone())?;
-                            sleep(frame.delay());
-                        }
-                        if loops >= 0 {
-                            loops -= 1;
-                        }
-                        if loops == 0 {
-                            break;
-                        }
-                    }
-                }
-                AnimeActions::SetBuiltins(builtins) => {
-                    if builtins.set.is_none() {
-                        println!("Missing arg; run 'asusctl anime set-builtins --help' for usage");
-                        return Ok(());
-                    }
-
-                    proxy.set_builtin_animations(rog_anime::Animations {
-                        boot: builtins.boot,
-                        awake: builtins.awake,
-                        sleep: builtins.sleep,
-                        shutdown: builtins.shutdown,
-                    })?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn verify_brightness(brightness: f32) {
-    if !(0.0..=1.0).contains(&brightness) {
-        println!(
-            "Image and global brightness must be between 0.0 and 1.0 (inclusive), was {}",
-            brightness
-        );
-    }
-}
-
-fn handle_slash(cmd: &SlashCommand) -> Result<(), Box<dyn std::error::Error>> {
-    match &cmd.command {
-        SlashSubCommand::Get(_) => handle_slash_get()?,
-        SlashSubCommand::Set(cmd) => handle_slash_set(cmd)?,
-        SlashSubCommand::List(_) => handle_slash_list(),
-    }
-
-    Ok(())
-}
-
-fn handle_scsi(cmd: &ScsiCommand) -> Result<(), Box<dyn std::error::Error>> {
-    if !cmd.list && cmd.enable.is_none() && cmd.mode.is_none() && cmd.colours.is_empty() {
-        println!("Missing arg or command; run 'asusctl scsi --help' for usage");
-    }
-
-    let scsis = find_iface_blocking::<ScsiAuraProxyBlocking>("xyz.ljones.ScsiAura")?;
-
-    for scsi in scsis {
-        if let Some(enable) = cmd.enable {
-            scsi.set_enabled(enable)?;
-        }
-
-        if let Some(mode) = cmd.mode {
-            scsi.set_led_mode(mode)?;
-        }
-
-        let mut mode = scsi.led_mode_data()?;
-        let mut do_update = false;
-        if !cmd.colours.is_empty() {
-            for (count, c) in cmd.colours.iter().enumerate() {
-                if count == 0 {
-                    mode.colour1 = *c;
-                }
-                if count == 1 {
-                    mode.colour2 = *c;
-                }
-                if count == 2 {
-                    mode.colour3 = *c;
-                }
-                if count == 3 {
-                    mode.colour4 = *c;
-                }
-            }
-            do_update = true;
-        }
-
-        if let Some(speed) = cmd.speed {
-            mode.speed = speed;
-            do_update = true;
-        }
-
-        if let Some(dir) = cmd.direction {
-            mode.direction = dir;
-            do_update = true;
-        }
-
-        if do_update {
-            scsi.set_led_mode_data(mode.clone())?;
-        }
-
-        // let mode_ret = scsi.led_mode_data()?;
-        // assert_eq!(mode, mode_ret);
-        println!("{mode}");
-    }
-
-    if cmd.list {
-        let res = AuraMode::list();
-        for p in &res {
-            println!("{:?}", p);
-        }
-    }
-
-    Ok(())
-}
-
-fn handle_led_mode(mode: &LedModeCommand) -> Result<(), Box<dyn std::error::Error>> {
-    if mode.command.is_none() && !mode.prev_mode && !mode.next_mode {
-        println!("Missing arg or command; run 'asusctl aura --help' for usage");
-        // print available modes when possible
-        if let Ok(aura) = find_iface_blocking::<AuraProxyBlocking>("xyz.ljones.Aura")
-            && let Some(first_aura) = aura.first()
-        {
-            let modes = first_aura.supported_basic_modes()?;
-            println!("Available modes:");
-            for m in modes {
-                println!("  {:?}", m);
-            }
-        }
-        return Ok(());
-    }
-
-    if mode.next_mode && mode.prev_mode {
-        println!("Please specify either next or previous");
-        return Ok(());
-    }
-    let aura = find_iface_blocking::<AuraProxyBlocking>("xyz.ljones.Aura")?;
-    if mode.next_mode {
-        for aura in aura {
-            let mode = aura.led_mode()?;
-            let modes = aura.supported_basic_modes()?;
-            if let Some(pos) = modes.iter().position(|m| *m == mode) {
-                let next_pos = if pos + 1 >= modes.len() { 0 } else { pos + 1 };
-                if let Some(&target_mode) = modes.get(next_pos) {
-                    aura.set_led_mode(target_mode)?;
-                }
-            } else if let Some(&first) = modes.first() {
-                aura.set_led_mode(first)?;
-            }
-        }
-    } else if mode.prev_mode {
-        for aura in aura {
-            let mode = aura.led_mode()?;
-            let modes = aura.supported_basic_modes()?;
-            if let Some(pos) = modes.iter().position(|m| *m == mode) {
-                let prev_pos = if pos == 0 {
-                    modes.len().saturating_sub(1)
-                } else {
-                    pos - 1
-                };
-                if let Some(&target_mode) = modes.get(prev_pos) {
-                    aura.set_led_mode(target_mode)?;
-                }
-            } else if let Some(&last) = modes.last() {
-                aura.set_led_mode(last)?;
-            }
-        }
-    } else if let Some(mode) = mode.command.as_ref() {
-        for aura in aura {
-            aura.set_led_mode_data(<AuraEffect>::from(mode))?;
-        }
-    }
-
-    Ok(())
-}
-
-fn handle_led_power1(power: &LedPowerCommand1) -> Result<(), Box<dyn std::error::Error>> {
+fn handle_led_power(power: &LedPowerCommand) -> Result<(), Box<dyn std::error::Error>> {
     let aura = find_iface_blocking::<AuraProxyBlocking>("xyz.ljones.Aura")?;
     for aura in aura {
-        let dev_type = aura.device_type()?;
-        if !dev_type.is_old_laptop() && !dev_type.is_tuf_laptop() {
-            println!("This option applies only to keyboards 2021+");
-        }
-
-        if power.awake.is_none()
-            && power.sleep.is_none()
-            && power.boot.is_none()
-            && power.shutdown.is_none()
-            && !power.keyboard
-            && !power.lightbar
-        {
-            println!("Missing arg or command; run 'asusctl aura power-tuf --help' for usage");
-            return Ok(());
-        }
-
-        if dev_type.is_tuf_laptop() {
-            handle_led_power_1_do_tuf(&aura, power)?;
-            return Ok(());
-        }
-        if dev_type.is_old_laptop() {
-            handle_led_power_1_do_1866(&aura, power)?;
-            return Ok(());
-        }
-    }
-
-    println!("These options are for keyboards of product ID 0x1866 or TUF only");
-    Ok(())
-}
-
-fn handle_led_power_1_do_1866(
-    aura: &AuraProxyBlocking,
-    power: &LedPowerCommand1,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut states = Vec::new();
-    if power.keyboard {
-        states.push(AuraPowerState {
-            zone: PowerZones::Keyboard,
-            boot: power.boot.unwrap_or_default(),
-            awake: power.awake.unwrap_or_default(),
-            sleep: power.sleep.unwrap_or_default(),
-            shutdown: power.shutdown.unwrap_or_default(),
-        });
-    }
-    if power.lightbar {
-        states.push(AuraPowerState {
-            zone: PowerZones::Lightbar,
-            boot: power.boot.unwrap_or_default(),
-            awake: power.awake.unwrap_or_default(),
-            sleep: power.sleep.unwrap_or_default(),
-            shutdown: power.shutdown.unwrap_or_default(),
-        });
-    }
-
-    let states = LaptopAuraPower { states };
-    aura.set_led_power(states)?;
-    Ok(())
-}
-
-/// TUF keyboards expose a single `Keyboard` power zone, so the power
-/// options apply to it directly without a zone switch.
-fn handle_led_power_1_do_tuf(
-    aura: &AuraProxyBlocking,
-    power: &LedPowerCommand1,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let states = LaptopAuraPower {
-        states: vec![
-            AuraPowerState {
-                zone: PowerZones::Keyboard,
-                boot: power.boot.unwrap_or_default(),
-                awake: power.awake.unwrap_or_default(),
-                sleep: power.sleep.unwrap_or_default(),
-                shutdown: power.shutdown.unwrap_or_default(),
-            },
-        ],
-    };
-    aura.set_led_power(states)?;
-    Ok(())
-}
-
-fn handle_led_power2(power: &LedPowerCommand2) -> Result<(), Box<dyn std::error::Error>> {
-    let aura = find_iface_blocking::<AuraProxyBlocking>("xyz.ljones.Aura")?;
-    for aura in aura {
-        let dev_type = aura.device_type()?;
-        if !dev_type.is_new_laptop() {
-            println!("This option applies only to keyboards 2021+");
+        let mut states = aura.led_power()?;
+        if power.is_empty() {
+            println!("Keyboard power states:");
+            for s in &states.states {
+                println!(
+                    "  {:?}: boot/shutdown={} awake={} sleep={}",
+                    s.zone, s.boot, s.awake, s.sleep
+                );
+            }
+            println!("\nRun 'asusctl aura power --help' to change them");
             continue;
         }
 
-        if power.command.is_none() {
-            println!("Missing arg or command; run 'asusctl aura power --help' for usage");
-            println!("Commands available");
-            return Ok(());
+        if !states.states.iter().any(|s| s.zone == PowerZones::Keyboard) {
+            states.states.push(AuraPowerState {
+                zone: PowerZones::Keyboard,
+                ..Default::default()
+            });
         }
-
-        if let Some(_pow) = power.command.as_ref() {
-            let mut states = aura.led_power()?;
-            let mut set =
-                |zone: PowerZones, boot_v: bool, awake_v: bool, sleep_v: bool, shutdown_v: bool| {
-                    for state in states.states.iter_mut() {
-                        if state.zone == zone {
-                            state.boot = boot_v;
-                            state.awake = awake_v;
-                            state.sleep = sleep_v;
-                            state.shutdown = shutdown_v;
-                            break;
-                        }
-                    }
-                };
-
-            if let Some(cmd) = &power.command {
-                match cmd {
-                    aura_cli::SetAuraZoneEnabled::Keyboard(k) => {
-                        set(PowerZones::Keyboard, k.boot, k.awake, k.sleep, k.shutdown)
-                    }
-                    aura_cli::SetAuraZoneEnabled::Logo(l) => {
-                        set(PowerZones::Logo, l.boot, l.awake, l.sleep, l.shutdown)
-                    }
-                    aura_cli::SetAuraZoneEnabled::Lightbar(l) => {
-                        set(PowerZones::Lightbar, l.boot, l.awake, l.sleep, l.shutdown)
-                    }
-                    aura_cli::SetAuraZoneEnabled::Lid(l) => {
-                        set(PowerZones::Lid, l.boot, l.awake, l.sleep, l.shutdown)
-                    }
-                    aura_cli::SetAuraZoneEnabled::RearGlow(r) => {
-                        set(PowerZones::RearGlow, r.boot, r.awake, r.sleep, r.shutdown)
-                    }
-                    aura_cli::SetAuraZoneEnabled::Ally(r) => {
-                        set(PowerZones::Ally, r.boot, r.awake, r.sleep, r.shutdown)
-                    }
-                }
-            }
-
-            aura.set_led_power(states)?;
+        for state in states
+            .states
+            .iter_mut()
+            .filter(|s| s.zone == PowerZones::Keyboard)
+        {
+            state.boot = power.boot.unwrap_or(state.boot);
+            state.awake = power.awake.unwrap_or(state.awake);
+            state.sleep = power.sleep.unwrap_or(state.sleep);
+            // The 0x1866 keyboard has no separate shutdown bit; keep it in sync
+            state.shutdown = state.boot;
         }
+        aura.set_led_power(states)?;
     }
-
     Ok(())
 }
 
@@ -819,19 +329,6 @@ fn handle_throttle_profile(
             println!("AC profile {:?}", proxy.platform_profile_on_ac()?);
             println!("Battery profile {:?}", proxy.platform_profile_on_battery()?);
         }
-        crate::cli_opts::ProfileSubCommand::Tuning(t) => match t.enable {
-            Some(true) => {
-                proxy.set_enable_ppt_group(true)?;
-                println!("Profile tuning enabled")
-            }
-            Some(false) => {
-                proxy.set_enable_ppt_group(false)?;
-                println!("Profile tuning disabled")
-            }
-            None => {
-                println!("Profile tuning: {}", proxy.enable_ppt_group()?)
-            }
-        },
     }
 
     Ok(())
@@ -1010,10 +507,7 @@ fn print_firmware_attr(attr: &AsusArmouryProxyBlocking) -> Result<(), Box<dyn st
 // `unknown_lints` is silenced first so older toolchains (rustc 1.85) don't
 // reject the newer lint names while newer ones still honor them.
 #[allow(unknown_lints, clippy::manual_is_multiple_of, clippy::nonminimal_bool)]
-fn handle_armoury_command(
-    cmd: &ArmouryCommand,
-    conn: &Connection,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn handle_armoury_command(cmd: &ArmouryCommand) -> Result<(), Box<dyn std::error::Error>> {
     // If nested subcommand provided, handle set/get/list.
     match &cmd.command {
         ArmourySubCommand::List(_) => {
@@ -1055,23 +549,6 @@ fn handle_armoury_command(
                         value = attr.default_value()?;
                     }
                     attr.set_current_value(value)?;
-
-                    if attr.name()?.property_type() == FirmwareAttributeType::Ppt {
-                        // Only Ok(true) means the value was applied to hardware now
-                        match PlatformProxyBlocking::new(conn).and_then(|p| p.enable_ppt_group()) {
-                            Ok(true) => {}
-                            Ok(false) => println!(
-                                "PPT config updated and will be applied when tuning is enabled\n\
-                                 See: asusctl profile tuning --help"
-                            ),
-                            Err(e) => {
-                                println!(
-                                    "PPT config updated, but tuning state is unknown: {e}\n\
-                                    See: asusctl profile tuning --help"
-                                )
-                            }
-                        }
-                    }
 
                     print_firmware_attr(attr)?;
                     found = true;

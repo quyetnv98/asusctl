@@ -1,0 +1,159 @@
+import { SystemDropdown, SystemToggle, SystemSlider, SectionTitle } from "../widgets/common.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
+import { SystemPageData } from "system.slint";
+
+// GA502IU: 0x1866 keyboard with a single-colour (white) backlight and 4
+// brightness levels. There are no RGB modes, zones or per-key lighting, so
+// only brightness and the backlight power states are exposed.
+export global KeyboardPageData {
+    in-out property <[string]> brightness_names: [
+        @tr("Aura brightness" => "Off"),
+        @tr("Aura brightness" => "Low"),
+        @tr("Aura brightness" => "Med"),
+        @tr("Aura brightness" => "High"),
+    ];
+    in-out property <int> brightness;
+    callback cb_brightness(int);
+
+    // Power states of the `Keyboard` zone. On this keyboard the boot bit also
+    // controls the shutdown backlight.
+    in-out property <bool> power_available: false;
+    in-out property <bool> power_boot: true;
+    in-out property <bool> power_awake: true;
+    in-out property <bool> power_sleep: true;
+    callback cb_led_power(/* boot */ bool, /* awake */ bool, /* sleep */ bool);
+}
+
+component InfoRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value_color: Palette.control-foreground;
+    alignment: LayoutAlignment.space-between;
+    Text {
+        text: root.label;
+        color: Palette.control-foreground;
+    }
+
+    Text {
+        text: root.value;
+        font-weight: 700;
+        color: root.value_color;
+    }
+}
+
+// Keyboard backlight + battery on one page: each alone left most of the
+// window empty.
+export component PageKeyboardBattery inherits Rectangle {
+    clip: true;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            alignment: LayoutAlignment.start;
+
+            SectionTitle {
+                text: @tr("Keyboard backlight");
+            }
+
+            SystemDropdown {
+                text: @tr("Brightness");
+                current_index <=> KeyboardPageData.brightness;
+                current_value: KeyboardPageData.brightness_names[self.current-index];
+                model <=> KeyboardPageData.brightness_names;
+                selected => {
+                    KeyboardPageData.cb_brightness(KeyboardPageData.brightness)
+                }
+            }
+
+            if KeyboardPageData.power_available: HorizontalLayout {
+                spacing: 8px;
+                SystemToggle {
+                    text: @tr("On while awake");
+                    checked <=> KeyboardPageData.power_awake;
+                    toggled => {
+                        KeyboardPageData.cb_led_power(KeyboardPageData.power_boot, KeyboardPageData.power_awake, KeyboardPageData.power_sleep)
+                    }
+                }
+
+                SystemToggle {
+                    text: @tr("Boot / shutdown");
+                    checked <=> KeyboardPageData.power_boot;
+                    toggled => {
+                        KeyboardPageData.cb_led_power(KeyboardPageData.power_boot, KeyboardPageData.power_awake, KeyboardPageData.power_sleep)
+                    }
+                }
+
+                SystemToggle {
+                    text: @tr("While suspended");
+                    checked <=> KeyboardPageData.power_sleep;
+                    toggled => {
+                        KeyboardPageData.cb_led_power(KeyboardPageData.power_boot, KeyboardPageData.power_awake, KeyboardPageData.power_sleep)
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 4px;
+            }
+
+            SectionTitle {
+                text: @tr("Battery");
+            }
+
+            if SystemPageData.battery_health != -1: Rectangle {
+                background: Palette.alternate-background;
+                border-color: Palette.border;
+                border-width: 1px;
+                border-radius: 4px;
+
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 24px;
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        InfoRow {
+                            label: @tr("Battery Health (Capacity):");
+                            value: SystemPageData.battery_health + "%";
+                            value_color: SystemPageData.battery_health > 80 ? #22c55e : (SystemPageData.battery_health > 50 ? #eab308 : #ef4444);
+                        }
+
+                        InfoRow {
+                            label: @tr("Status:");
+                            value: SystemPageData.battery_status;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: LayoutAlignment.start;
+                        if SystemPageData.battery_power_consumption != -1.0: InfoRow {
+                            label: @tr("Power Draw:");
+                            value: Math.round(SystemPageData.battery_power_consumption * 10) / 10 + " W";
+                            value_color: SystemPageData.battery_status == "Discharging" ? #ef4444 : #22c55e;
+                        }
+
+                        if SystemPageData.battery_time_estimate != "": InfoRow {
+                            label: SystemPageData.battery_status == "Charging" ? @tr("Time to Full:") : @tr("Time Remaining:");
+                            value: SystemPageData.battery_time_estimate;
+                        }
+                    }
+                }
+            }
+
+            if SystemPageData.charge_control_end_threshold != -1: SystemSlider {
+                text: @tr("Charge limit");
+                minimum: 20;
+                maximum: 100;
+                has_reset: false;
+                enabled <=> SystemPageData.charge_control_enabled;
+                value: SystemPageData.charge_control_end_threshold;
+                released => {
+                    SystemPageData.charge_control_end_threshold = self.value;
+                    SystemPageData.cb_charge_control_end_threshold(Math.round(SystemPageData.charge_control_end_threshold))
+                }
+            }
+        }
+    }
+}

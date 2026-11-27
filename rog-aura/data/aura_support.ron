@@ -954,6 +954,15 @@
         power_zones: [Keyboard],
     ),
     (
+        device_name: "GA502I",
+        product_id: "1866",
+        layout_name: "ga401q",
+        basic_modes: [Static],
+        basic_zones: [],
+        advanced_type: r#None,
+        power_zones: [Keyboard],
+    ),
+    (
         device_name: "GA503Q",
         product_id: "",
         layout_name: "ga401q",

@@ -26,7 +26,6 @@ pub fn print_versions() {
     println!("      rog-gui v{}", VERSION);
     println!("        asusd v{}", asusd::VERSION);
     println!("\nComponent crate versions:");
-    println!("    rog-anime v{}", rog_anime::VERSION);
     println!("     rog-aura v{}", rog_aura::VERSION);
     println!("     rog-dbus v{}", rog_dbus::VERSION);
     println!(" rog-profiles v{}", rog_profiles::VERSION);
@@ -37,7 +36,6 @@ pub fn print_versions() {
 pub enum Page {
     AppSettings,
     System,
-    AuraEffects,
-    AnimeMatrix,
+    Keyboard,
     FanCurves,
 }

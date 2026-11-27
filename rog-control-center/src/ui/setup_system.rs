@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex};
 use concat_idents::concat_idents;
 use log::{debug, error};
 use rog_dbus::asus_armoury::AsusArmouryProxy;
-use rog_dbus::zbus_backlight::BacklightProxy;
 use rog_dbus::zbus_platform::{PlatformProxy, PlatformProxyBlocking};
 use rog_platform::asus_armoury::FirmwareAttribute;
 use rog_platform::platform::Properties;
@@ -12,13 +11,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use super::show_toast;
 use crate::config::Config;
 use crate::zbus_proxies::{AppState, find_iface_async};
-use crate::{AttrMinMax, MainWindow, SystemPageData, set_ui_callbacks};
-
-const MINMAX: AttrMinMax = AttrMinMax {
-    min: 0,
-    max: 0,
-    current: -1.0,
-};
+use crate::{MainWindow, SystemPageData, set_ui_callbacks};
 
 pub fn setup_system_page(
     ui: &MainWindow,
@@ -51,22 +44,6 @@ pub fn setup_system_page(
     ui.global::<SystemPageData>().set_platform_profile(-1);
     ui.global::<SystemPageData>().set_panel_overdrive(-1);
     ui.global::<SystemPageData>().set_boot_sound(-1);
-    ui.global::<SystemPageData>().set_screen_auto_brightness(-1);
-    ui.global::<SystemPageData>().set_mcu_powersave(-1);
-    ui.global::<SystemPageData>().set_mini_led_mode(-1);
-    ui.global::<SystemPageData>().set_screenpad_brightness(-1);
-    ui.global::<SystemPageData>().set_ppt_pl1_spl(MINMAX);
-    ui.global::<SystemPageData>().set_ppt_pl2_sppt(MINMAX);
-    ui.global::<SystemPageData>().set_ppt_pl3_fppt(MINMAX);
-    ui.global::<SystemPageData>().set_ppt_fppt(MINMAX);
-    ui.global::<SystemPageData>().set_ppt_apu_sppt(MINMAX);
-    ui.global::<SystemPageData>().set_ppt_platform_sppt(MINMAX);
-    ui.global::<SystemPageData>().set_nv_tgp(MINMAX);
-    ui.global::<SystemPageData>().set_nv_dynamic_boost(MINMAX);
-    ui.global::<SystemPageData>().set_nv_temp_target(MINMAX);
-    ui.global::<SystemPageData>().set_ppt_enabled(false);
-    ui.global::<SystemPageData>()
-        .set_ppt_enabled_available(false);
 
     let has_dgpu = {
         let devices = rog_platform::gpu_pci::Device::find().unwrap_or_default();
@@ -147,7 +124,7 @@ pub fn setup_system_page(
             let gpu_temp = gpu_telemetry.dgpu_temp;
             let igpu_temp = gpu_telemetry.igpu_temp;
             let dgpu_suspended = gpu_telemetry.dgpu_suspended;
-            let (cpu_fan, gpu_fan, mid_fan) = rog_platform::platform::get_fan_rpms();
+            let (cpu_fan, gpu_fan, _) = rog_platform::platform::get_fan_rpms();
             let cpu_freq = rog_platform::cpu::get_cpu_frequency_mhz();
             let ram_usage = rog_platform::cpu::get_ram_usage_pct();
             let gpu_usage = gpu_telemetry.dgpu_usage;
@@ -188,7 +165,6 @@ pub fn setup_system_page(
                 data.set_cpu_freq_mhz(cpu_freq);
                 data.set_cpu_fan_rpm(cpu_fan);
                 data.set_gpu_fan_rpm(gpu_fan);
-                data.set_mid_fan_rpm(mid_fan);
             });
 
             if success.is_err() {
@@ -206,46 +182,6 @@ macro_rules! init_property {
             $handle.global::<SystemPageData>().setter($value);
         });
     }};
-}
-
-// For initial setup of min/max/val values
-macro_rules! init_minmax_property {
-    ($property:ident, $handle:expr, $attr:expr) => {
-        let proxy_copy = $attr.clone();
-        let handle_copy = $handle.as_weak();
-        tokio::spawn(async move {
-            let min = match proxy_copy.min_value().await {
-                Ok(m) => m,
-                Err(e) => {
-                    log::error!("Failed to read min value for property {}: {}", stringify!($property), e);
-                    return;
-                }
-            };
-            let max = match proxy_copy.max_value().await {
-                Ok(m) => m,
-                Err(e) => {
-                    log::error!("Failed to read max value for property {}: {}", stringify!($property), e);
-                    return;
-                }
-            };
-            let current = match proxy_copy.current_value().await {
-                Ok(c) => c as f32,
-                Err(e) => {
-                    log::error!("Failed to read current value for property {}: {}", stringify!($property), e);
-                    return;
-                }
-            };
-            handle_copy
-                .upgrade_in_event_loop(move |handle| {
-                    concat_idents!(setter = set_, $property {
-                        handle
-                            .global::<SystemPageData>()
-                            .setter(AttrMinMax { min, max, current });
-                    });
-                })
-                .ok();
-        });
-    };
 }
 
 // For handling callbacks from UI value changes
@@ -266,23 +202,6 @@ macro_rules! setup_callback {
                             handle_copy,
                             proxy_copy.set_current_value(v).await,
                         );
-                    });
-                });
-        });
-    };
-}
-
-// For handling callbacks from UI value changes
-macro_rules! setup_callback_restore_default {
-    ($property:ident, $handle:expr, $attr:expr) => {
-        let proxy_copy = $attr.clone();
-        concat_idents!(on_callback = on_cb_default_, $property {
-            $handle
-                .global::<SystemPageData>()
-                .on_callback(move || {
-                    let proxy_copy = proxy_copy.clone();
-                    tokio::spawn(async move {
-                        proxy_copy.restore_default().await.ok();
                     });
                 });
         });
@@ -312,87 +231,6 @@ macro_rules! setup_external {
             });
         });
     }};
-}
-
-// For handling external value changes
-macro_rules! setup_value_watch {
-    ($property:ident, $handle:expr, $proxy:expr, $value_type:ident $($conv: tt)*) => {
-        let handle_copy = $handle.as_weak();
-        let proxy_copy = $proxy.clone();
-        tokio::spawn(async move {
-            let mut x = concat_idents!(recv = receive_, $value_type, _value_changed {
-                proxy_copy.recv().await
-            });
-            use futures_util::StreamExt;
-            while let Some(e) = x.next().await {
-                if let Ok(out) = e.get().await {
-                    concat_idents!(getter = get_, $property {
-                        handle_copy
-                            .upgrade_in_event_loop(move |handle| {
-                                let mut tmp: AttrMinMax =
-                                    handle.global::<SystemPageData>().getter();
-                                tmp.$value_type = out $($conv)*;
-                                concat_idents!(setter = set_, $property {
-                                    handle.global::<SystemPageData>().setter(tmp);
-                                });
-                            })
-                            .ok();
-                    });
-                }
-            }
-        });
-    };
-}
-
-macro_rules! setup_minmax_external {
-    ($property:ident, $handle:expr, $attr:expr, $platform:expr) => {
-        setup_value_watch!($property, $handle, $attr, current as f32);
-        setup_value_watch!($property, $handle, $attr, min);
-        setup_value_watch!($property, $handle, $attr, max);
-
-        let handle_copy = $handle.as_weak();
-        let proxy_copy = $attr.clone();
-        let platform_proxy_copy = $platform.clone();
-        tokio::spawn(async move {
-            let mut x = platform_proxy_copy.receive_platform_profile_changed().await;
-            use futures_util::StreamExt;
-            while let Some(e) = x.next().await {
-                if let Ok(_) = e.get().await {
-                    debug!("receive_platform_profile_changed, getting new {}", stringify!(attr));
-                    let min = match proxy_copy.min_value().await {
-                        Ok(m) => m,
-                        Err(e) => {
-                            log::error!("Failed to get min value on profile change: {e}");
-                            continue;
-                        }
-                    };
-                    let max = match proxy_copy.max_value().await {
-                        Ok(m) => m,
-                        Err(e) => {
-                            log::error!("Failed to get max value on profile change: {e}");
-                            continue;
-                        }
-                    };
-                    let current = match proxy_copy.current_value().await {
-                        Ok(c) => c as f32,
-                        Err(e) => {
-                            log::error!("Failed to get current value on profile change: {e}");
-                            continue;
-                        }
-                    };
-                    handle_copy
-                        .upgrade_in_event_loop(move |handle| {
-                            concat_idents!(setter = set_, $property {
-                                handle
-                                    .global::<SystemPageData>()
-                                    .setter(AttrMinMax { min, max, current });
-                            });
-                        })
-                        .ok();
-                }
-            }
-        });
-    };
 }
 
 // This macro expects are consistent naming between proxy calls and slint
@@ -431,14 +269,6 @@ pub fn setup_system_page_callbacks(ui: &MainWindow, _states: Arc<Mutex<Config>>)
                 return;
             }
         };
-        let backlight = match BacklightProxy::builder(&conn).build().await {
-            Ok(b) => b,
-            Err(e) => {
-                log::error!("Failed to create backlight proxy: {e}");
-                return;
-            }
-        };
-
         debug!("Setting up system page profile callbacks");
         set_ui_props_async!(
             handle,
@@ -530,25 +360,6 @@ pub fn setup_system_page_callbacks(ui: &MainWindow, _states: Arc<Mutex<Config>>)
             change_platform_profile_on_ac
         );
 
-        set_ui_props_async!(handle, platform, SystemPageData, enable_ppt_group);
-
-        set_ui_props_async!(handle, backlight, SystemPageData, screenpad_brightness);
-        if let Ok(value) = backlight.screenpad_gamma().await {
-            handle
-                .upgrade_in_event_loop(move |handle| {
-                    handle
-                        .global::<SystemPageData>()
-                        .set_screenpad_gamma(value.parse().unwrap_or(1.0));
-                })
-                .ok();
-        }
-
-        set_ui_props_async!(
-            handle,
-            backlight,
-            SystemPageData,
-            screenpad_sync_with_primary
-        );
 
         let platform_copy = platform.clone();
         handle
@@ -601,13 +412,6 @@ pub fn setup_system_page_callbacks(ui: &MainWindow, _states: Arc<Mutex<Config>>)
                         }
                     }
                 });
-
-                set_ui_callbacks!(handle,
-                    SystemPageData(as bool),
-                    platform_copy.enable_ppt_group(as bool),
-                    "Applied PPT group settings {}",
-                    "Setting PPT group settings failed"
-                );
 
                 set_ui_callbacks!(handle,
                     SystemPageData(as f32),
@@ -671,26 +475,6 @@ pub fn setup_system_page_callbacks(ui: &MainWindow, _states: Arc<Mutex<Config>>)
                     "Setting Throttle policy on AC failed"
                 );
 
-                set_ui_callbacks!(handle,
-                    SystemPageData(as i32),
-                    backlight.screenpad_brightness(as i32),
-                    "Screenpad successfully set to {}",
-                    "Setting screenpad brightness failed"
-                );
-
-                set_ui_callbacks!(handle,
-                    SystemPageData(as bool),
-                    backlight.screenpad_sync_with_primary(as bool),
-                    "Screenpad successfully set to {}",
-                    "Setting screenpad brightness failed"
-                );
-
-                set_ui_callbacks!(handle,
-                    SystemPageData(.parse().unwrap_or(1.0)),
-                    backlight.screenpad_gamma(.to_string().as_str()),
-                    "Screenpad successfully set to {}",
-                    "Setting screenpad brightness failed"
-                );
             })
             .ok();
 
@@ -716,123 +500,20 @@ pub fn setup_system_page_callbacks(ui: &MainWindow, _states: Arc<Mutex<Config>>)
             if let Ok(value) = attr.current_value().await {
                 if let Ok(name) = attr.name().await {
                     debug!("Setting up {} = {value}", <&str>::from(name));
-                    let platform = platform.clone();
                     handle
                         .upgrade_in_event_loop(move |handle| match name {
-                            FirmwareAttribute::ApuMem => {}
-                            FirmwareAttribute::CoresPerformance => {}
-                            FirmwareAttribute::CoresEfficiency => {}
-                            FirmwareAttribute::PptPl1Spl => {
-                                init_minmax_property!(ppt_pl1_spl, handle, attr);
-                                setup_callback!(ppt_pl1_spl, handle, attr);
-                                setup_callback_restore_default!(ppt_pl1_spl, handle, attr);
-                                setup_minmax_external!(ppt_pl1_spl, handle, attr, platform);
-                            }
-                            FirmwareAttribute::PptPl2Sppt => {
-                                init_minmax_property!(ppt_pl2_sppt, handle, attr);
-                                setup_callback!(ppt_pl2_sppt, handle, attr);
-                                setup_callback_restore_default!(ppt_pl2_sppt, handle, attr);
-                                setup_minmax_external!(ppt_pl2_sppt, handle, attr, platform);
-                            }
-                            FirmwareAttribute::PptPl3Fppt => {
-                                init_minmax_property!(ppt_pl3_fppt, handle, attr);
-                                setup_callback!(ppt_pl3_fppt, handle, attr);
-                                setup_callback_restore_default!(ppt_pl3_fppt, handle, attr);
-                                setup_minmax_external!(ppt_pl3_fppt, handle, attr, platform);
-                            }
-                            FirmwareAttribute::PptFppt => {
-                                init_minmax_property!(ppt_fppt, handle, attr);
-                                setup_callback!(ppt_fppt, handle, attr);
-                                setup_callback_restore_default!(ppt_fppt, handle, attr);
-                                setup_minmax_external!(ppt_fppt, handle, attr, platform);
-                            }
-                            FirmwareAttribute::PptApuSppt => {
-                                init_minmax_property!(ppt_apu_sppt, handle, attr);
-                                setup_callback!(ppt_apu_sppt, handle, attr);
-                                setup_callback_restore_default!(ppt_apu_sppt, handle, attr);
-                                setup_minmax_external!(ppt_apu_sppt, handle, attr, platform);
-                            }
-                            FirmwareAttribute::PptPlatformSppt => {
-                                init_minmax_property!(ppt_platform_sppt, handle, attr);
-                                setup_callback!(ppt_platform_sppt, handle, attr);
-                                setup_callback_restore_default!(ppt_platform_sppt, handle, attr);
-                                setup_minmax_external!(ppt_platform_sppt, handle, attr, platform);
-                            }
-                            FirmwareAttribute::NvDynamicBoost => {
-                                init_minmax_property!(nv_dynamic_boost, handle, attr);
-                                setup_callback!(nv_dynamic_boost, handle, attr);
-                                setup_callback_restore_default!(nv_dynamic_boost, handle, attr);
-                                setup_minmax_external!(nv_dynamic_boost, handle, attr, platform);
-                            }
-                            FirmwareAttribute::NvTempTarget => {
-                                init_minmax_property!(nv_temp_target, handle, attr);
-                                setup_callback!(nv_temp_target, handle, attr);
-                                setup_callback_restore_default!(nv_temp_target, handle, attr);
-                                setup_minmax_external!(nv_temp_target, handle, attr, platform);
-                            }
-                            FirmwareAttribute::DgpuBaseTgp => {}
-                            FirmwareAttribute::DgpuTgp => {
-                                init_minmax_property!(nv_tgp, handle, attr);
-                                setup_callback!(nv_tgp, handle, attr);
-                                setup_callback_restore_default!(nv_tgp, handle, attr);
-                                setup_minmax_external!(nv_tgp, handle, attr, platform);
-                            }
-                            FirmwareAttribute::ChargeMode => {}
+                            // GA502IU only exposes these two user-facing toggles
                             FirmwareAttribute::BootSound => {
                                 init_property!(boot_sound, handle, value);
                                 setup_callback!(boot_sound, handle, attr);
                                 setup_external!(boot_sound, handle, attr, value)
-                            }
-                            FirmwareAttribute::ScreenAutoBrightness => {
-                                init_property!(screen_auto_brightness, handle, value);
-                                setup_callback!(screen_auto_brightness, handle, attr);
-                                setup_external!(screen_auto_brightness, handle, attr, value)
-                            }
-                            FirmwareAttribute::McuPowersave => {
-                                init_property!(mcu_powersave, handle, value);
-                                setup_callback!(mcu_powersave, handle, attr);
-                                setup_external!(mcu_powersave, handle, attr, value)
                             }
                             FirmwareAttribute::PanelOverdrive => {
                                 init_property!(panel_overdrive, handle, value);
                                 setup_callback!(panel_overdrive, handle, attr);
                                 setup_external!(panel_overdrive, handle, attr, value)
                             }
-                            FirmwareAttribute::PanelHdMode => {}
-                            FirmwareAttribute::EgpuConnected => {}
-                            FirmwareAttribute::EgpuEnable => {}
-                            FirmwareAttribute::DgpuDisable => {}
-                            FirmwareAttribute::GpuMuxMode => {}
-                            FirmwareAttribute::MiniLedMode => {
-                                init_property!(mini_led_mode, handle, value);
-                                setup_callback!(mini_led_mode, handle, attr);
-                                setup_external!(mini_led_mode, handle, attr, value);
-
-                                // possible_values count tells us how many dimming
-                                // modes the device has: 2 (MODE1) or 3 (MODE2).
-                                let handle_copy = handle.as_weak();
-                                let proxy_copy = attr.clone();
-                                tokio::spawn(async move {
-                                    let count = proxy_copy
-                                        .possible_values()
-                                        .await
-                                        .map(|v| v.len())
-                                        .unwrap_or(2);
-                                    handle_copy
-                                        .upgrade_in_event_loop(move |handle| {
-                                            let data = handle.global::<SystemPageData>();
-                                            let choices = if count >= 3 {
-                                                data.get_mini_led_choices_modes()
-                                            } else {
-                                                data.get_mini_led_choices_onoff()
-                                            };
-                                            data.set_mini_led_mode_choices(choices);
-                                        })
-                                        .ok();
-                                });
-                            }
-                            FirmwareAttribute::PendingReboot => {}
-                            FirmwareAttribute::None => {}
+                            _ => {}
                         })
                         .ok();
                 } else {
@@ -840,17 +521,5 @@ pub fn setup_system_page_callbacks(ui: &MainWindow, _states: Arc<Mutex<Config>>)
                 }
             }
         }
-        handle
-            .upgrade_in_event_loop(|ui| {
-                debug!(
-                    "get_asus_armoury_loaded: {:?}",
-                    ui.global::<SystemPageData>().get_asus_armoury_loaded()
-                );
-                debug!(
-                    "get_ppt_enabled_available: {:?}",
-                    ui.global::<SystemPageData>().get_ppt_enabled_available()
-                );
-            })
-            .ok();
     });
 }

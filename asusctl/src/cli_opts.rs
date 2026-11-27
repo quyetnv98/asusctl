@@ -1,11 +1,8 @@
 use argh::FromArgs;
 use rog_platform::platform::PlatformProfile;
 
-use crate::anime_cli::AnimeCommand;
-use crate::aura_cli::{LedBrightness, LedPowerCommand1, LedPowerCommand2, SetAuraBuiltin};
+use crate::aura_cli::{LedBrightness, LedPowerCommand};
 use crate::fan_curve_cli::FanCurveCommand;
-use crate::scsi_cli::ScsiCommand;
-use crate::slash_cli::SlashCommand;
 
 #[derive(FromArgs, Default, Debug)]
 /// asusctl command-line options
@@ -22,14 +19,9 @@ pub enum CliCommand {
     Brightness(BrightnessCommand),
     Profile(ProfileCommand),
     FanCurve(FanCurveCommand),
-    Anime(AnimeCommand),
-    Slash(SlashCommand),
-    Scsi(ScsiCommand),
     Armoury(ArmouryCommand),
-    Backlight(BacklightCommand),
     Battery(BatteryCommand),
     Info(InfoCommand),
-    XgmLed(XgmLedCommand),
 }
 
 impl Default for CliCommand {
@@ -52,7 +44,6 @@ pub enum ProfileSubCommand {
     List(ProfileListCommand),
     Get(ProfileGetCommand),
     Set(ProfileSetCommand),
-    Tuning(ProfileTuningCommand),
 }
 
 impl Default for ProfileSubCommand {
@@ -98,35 +89,8 @@ pub struct ProfileSetCommand {
     pub battery: bool,
 }
 
-#[derive(FromArgs, Debug, Default)]
-#[argh(
-    subcommand,
-    name = "tuning",
-    description = "enable/disable profile tuning"
-)]
-pub struct ProfileTuningCommand {
-    #[argh(
-        positional,
-        description = "true/false to enable/disable profile tuning respectively. omit to show current state"
-    )]
-    pub enable: Option<bool>,
-}
-
-#[derive(FromArgs, Debug, Default)]
-#[argh(subcommand, name = "effect", description = "led mode commands")]
-pub struct LedModeCommand {
-    #[argh(switch, description = "switch to next aura mode")]
-    pub next_mode: bool,
-
-    #[argh(switch, description = "switch to previous aura mode")]
-    pub prev_mode: bool,
-
-    #[argh(subcommand)]
-    pub command: Option<SetAuraBuiltin>,
-}
-
 #[derive(FromArgs, Debug)]
-#[argh(subcommand, name = "aura", description = "aura device commands")]
+#[argh(subcommand, name = "aura", description = "keyboard backlight commands")]
 pub struct AuraCommand {
     #[argh(subcommand)]
     pub command: AuraSubCommand,
@@ -135,9 +99,7 @@ pub struct AuraCommand {
 #[derive(FromArgs, Debug)]
 #[argh(subcommand)]
 pub enum AuraSubCommand {
-    Power(LedPowerCommand2),
-    PowerTuf(LedPowerCommand1),
-    Effect(LedModeCommand),
+    Power(LedPowerCommand),
 }
 
 #[derive(FromArgs, Debug, Default)]
@@ -202,25 +164,6 @@ pub struct ArmouryPropertyGetCommand {
         description = "name of the property to get (see asus-armoury list for available properties)"
     )]
     pub property: String,
-}
-
-#[derive(FromArgs, Debug, Default)]
-#[argh(subcommand, name = "backlight", description = "backlight options")]
-pub struct BacklightCommand {
-    #[argh(option, description = "set screen brightness <0-100>")]
-    pub screenpad_brightness: Option<i32>,
-
-    #[argh(
-        option,
-        description = "set screenpad gamma brightness 0.5 - 2.2, 1.0 == linear"
-    )]
-    pub screenpad_gamma: Option<f32>,
-
-    #[argh(
-        option,
-        description = "set screenpad brightness to sync with primary display"
-    )]
-    pub sync_screenpad_brightness: Option<bool>,
 }
 
 #[derive(FromArgs, Debug)]
@@ -341,43 +284,3 @@ pub struct BrightnessNextCommand {}
     description = "toggle to previous keyboard brightness"
 )]
 pub struct BrightnessPrevCommand {}
-
-#[derive(FromArgs, Debug)]
-#[argh(subcommand, name = "xgmled", description = "XG Mobile LED control")]
-pub struct XgmLedCommand {
-    #[argh(subcommand)]
-    pub command: XgmLedSubCommand,
-}
-
-/// XG Mobile LED subcommand
-#[derive(FromArgs, Debug)]
-#[argh(subcommand)]
-pub enum XgmLedSubCommand {
-    Get(XgmLedGetCommand),
-    Set(XgmLedSetCommand),
-}
-
-impl Default for XgmLedSubCommand {
-    fn default() -> Self {
-        XgmLedSubCommand::Get(XgmLedGetCommand::default())
-    }
-}
-
-#[derive(FromArgs, Debug, Default)]
-#[argh(
-    subcommand,
-    name = "get",
-    description = "get current XG Mobile LED state"
-)]
-pub struct XgmLedGetCommand {}
-
-#[derive(FromArgs, Debug)]
-#[argh(
-    subcommand,
-    name = "set",
-    description = "set xg mobile led on (1) or off (0)"
-)]
-pub struct XgmLedSetCommand {
-    #[argh(positional, description = "zero for off, one for on")]
-    pub value: u8,
-}

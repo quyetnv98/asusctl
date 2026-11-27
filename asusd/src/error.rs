@@ -1,8 +1,6 @@
 use config_traits::ron;
-use rog_anime::error::AnimeError;
 use rog_platform::error::PlatformError;
 use rog_profiles::error::ProfileError;
-use rog_slash::error::SlashError;
 
 #[derive(thiserror::Error, Debug)]
 pub enum RogError {
@@ -75,12 +73,6 @@ pub enum RogError {
     #[error("No Aura keyboard node found")]
     NoAuraNode,
 
-    #[error("AniMe Matrix error: {0}")]
-    Anime(#[source] AnimeError),
-
-    #[error("Slash error: {0}")]
-    Slash(#[source] SlashError),
-
     #[error("Asus Platform error: {0}")]
     Platform(#[source] PlatformError),
 
@@ -100,18 +92,6 @@ pub enum RogError {
 impl From<ProfileError> for RogError {
     fn from(err: ProfileError) -> Self {
         RogError::Profiles(err)
-    }
-}
-
-impl From<AnimeError> for RogError {
-    fn from(err: AnimeError) -> Self {
-        RogError::Anime(err)
-    }
-}
-
-impl From<SlashError> for RogError {
-    fn from(err: SlashError) -> Self {
-        RogError::Slash(err)
     }
 }
 

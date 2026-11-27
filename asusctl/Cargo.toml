@@ -9,9 +9,6 @@ homepage.workspace = true
 edition.workspace = true
 
 [dependencies]
-rog_anime = { path = "../rog-anime" }
-rog_scsi = { path = "../rog-scsi" }
-rog_slash = { path = "../rog-slash" }
 rog_aura = { path = "../rog-aura" }
 rog_dbus = { path = "../rog-dbus" }
 rog_profiles = { path = "../rog-profiles" }
@@ -24,10 +21,6 @@ env_logger.workspace = true
 ron.workspace = true
 zbus.workspace = true
 argh.workspace = true
-
-[dev-dependencies]
-rog_dbus = { path = "../rog-dbus" }
-png.workspace = true
 
 [package.metadata.deb]
 license-file = ["../LICENSE", "4"]

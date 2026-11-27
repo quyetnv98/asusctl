@@ -5,7 +5,7 @@ use config_traits::StdConfig;
 use log::info;
 use rog_aura::keyboard::{AuraLaptopUsbPackets, LedUsbPackets};
 use rog_aura::usb::{AURA_LAPTOP_LED_APPLY, AURA_LAPTOP_LED_SET};
-use rog_aura::{AURA_LAPTOP_LED_MSG_LEN, AuraDeviceType, AuraEffect, LedBrightness, PowerZones};
+use rog_aura::{AURA_LAPTOP_LED_MSG_LEN, AuraEffect, LedBrightness};
 use rog_platform::hid_raw::HidRaw;
 use rog_platform::keyboard_led::KeyboardBacklight;
 use tokio::sync::{Mutex, MutexGuard};
@@ -70,13 +70,13 @@ impl Aura {
                 && let Some(set) = multizones.get(&mode)
             {
                 for mode in set.clone() {
-                    self.write_effect_and_apply(config.led_type, &mode).await?;
+                    self.write_effect_and_apply(&mode).await?;
                 }
             }
         } else {
             let mode = config.current_mode;
             if let Some(effect) = config.builtins.get(&mode).cloned() {
-                self.write_effect_and_apply(config.led_type, &effect)
+                self.write_effect_and_apply(&effect)
                     .await?;
             }
         }
@@ -88,19 +88,8 @@ impl Aura {
     ///
     /// If per-key or software-mode is active it must be marked as disabled in
     /// config.
-    pub async fn write_effect_and_apply(
-        &self,
-        dev_type: AuraDeviceType,
-        mode: &AuraEffect,
-    ) -> Result<(), RogError> {
-        if matches!(dev_type, AuraDeviceType::LaptopKeyboardTuf) {
-            if let Some(platform) = &self.backlight {
-                platform
-                    .lock()
-                    .await
-                    .set_kbd_rgb_mode(&tuf_kbd_rgb_mode_bytes(mode))?;
-            }
-        } else if let Some(hid_raw) = &self.hid {
+    pub async fn write_effect_and_apply(&self, mode: &AuraEffect) -> Result<(), RogError> {
+        if let Some(hid_raw) = &self.hid {
             // Some keyboard controllers (e.g. G533QS firmware) silently drop
             // short HID writes and only honour packets matching the OUTPUT
             // report size declared in the HID descriptor (64 bytes for the
@@ -139,29 +128,8 @@ impl Aura {
     /// Set combination state for boot animation/sleep animation/all leds/keys
     /// leds/side leds LED active
     pub async fn set_power_states(&self, config: &AuraConfig) -> Result<(), RogError> {
-        if matches!(config.led_type, rog_aura::AuraDeviceType::LaptopKeyboardTuf) {
-            if let Some(backlight) = &self.backlight {
-                let buf = config.enabled.to_bytes(config.led_type);
-                backlight.lock().await.set_kbd_rgb_state(&buf)?;
-            }
-        } else if let Some(hid_raw) = &self.hid {
+        if let Some(hid_raw) = &self.hid {
             let hid_raw = hid_raw.lock().await;
-            if let Some(p) = config.enabled.states.first()
-                && p.zone == PowerZones::Ally
-            {
-                let msg = [
-                    0x5d,
-                    0xd1,
-                    0x09,
-                    0x01,
-                    p.new_to_byte() as u8,
-                    0x0,
-                    0x0,
-                ];
-                hid_raw.write_bytes(&msg)?;
-                return Ok(());
-            }
-
             let bytes = config.enabled.to_bytes(config.led_type);
             let msg = [
                 0x5d, 0xbd, 0x01, bytes[0], bytes[1], bytes[2], bytes[3],
@@ -204,53 +172,7 @@ impl Aura {
                     hid_raw.write_bytes(row)?;
                 }
             }
-        } else if matches!(config.led_type, rog_aura::AuraDeviceType::LaptopKeyboardTuf)
-            && let Some(tuf) = &self.backlight
-        {
-            for row in effect.iter() {
-                let r = row[9];
-                let g = row[10];
-                let b = row[11];
-                tuf.lock().await.set_kbd_rgb_mode(&[
-                    0, 0, r, g, b, 0,
-                ])?;
-            }
         }
         Ok(())
     }
-
-    pub async fn fix_ally_power(&mut self) -> Result<(), RogError> {
-        if self.config.lock().await.led_type == AuraDeviceType::Ally
-            && let Some(hid_raw) = &self.hid
-        {
-            let mut config = self.config.lock().await;
-            if config.ally_fix.is_none() {
-                let msg = [
-                    0x5d, 0xbd, 0x01, 0xff, 0xff, 0xff, 0xff,
-                ];
-                hid_raw.lock().await.write_bytes(&msg)?;
-                info!("Reset Ally power settings to base");
-                config.ally_fix = Some(true);
-            }
-            config.write();
-        }
-        Ok(())
-    }
-}
-
-/// Build the `cmd mode r g b speed` values for the asus-wmi `kbd_rgb_mode`
-/// sysfs attribute used by TUF laptops.
-///
-/// The kernel expects a speed index (0, 1, 2) and translates it to the
-/// firmware values `0xe1`, `0xeb`, `0xf5` itself. Any other value falls back
-/// to medium, so the raw `Speed` discriminant must not be written here.
-fn tuf_kbd_rgb_mode_bytes(mode: &AuraEffect) -> [u8; 6] {
-    [
-        1,
-        mode.mode as u8,
-        mode.colour1.r,
-        mode.colour1.g,
-        mode.colour1.b,
-        mode.speed.into(),
-    ]
 }

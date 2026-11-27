@@ -8,6 +8,14 @@ export component RogItem inherits Rectangle {
     max-height: 44px;
 }
 
+// Small accent-coloured heading used to group controls on compact pages
+export component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 700;
+    color: Palette.accent-background;
+    vertical-alignment: TextVerticalAlignment.center;
+}
+
 export component SystemSlider inherits RogItem {
     in property <string> title;
     in property <string> text;

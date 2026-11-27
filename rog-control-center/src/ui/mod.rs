@@ -1,8 +1,5 @@
-pub mod setup_anime;
-pub mod setup_aura;
 pub mod setup_fans;
-pub mod setup_gpu;
-pub mod setup_slash;
+pub mod setup_keyboard;
 pub mod setup_system;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,10 +15,8 @@ use slint::{ComponentHandle, SharedString, Weak};
 
 use crate::config::Config;
 use crate::shortcuts::{EnableMode, ShortcutHandle, ShortcutStatus};
-use crate::ui::setup_anime::setup_anime_page;
-use crate::ui::setup_aura::setup_aura_page;
 use crate::ui::setup_fans::setup_fan_curve_page;
-use crate::ui::setup_slash::setup_slash_page;
+use crate::ui::setup_keyboard::setup_keyboard_page;
 use crate::ui::setup_system::{setup_system_page, setup_system_page_callbacks};
 use crate::zbus_proxies::AppState;
 use crate::{AppSettingsPageData, GlobalShortcutStatus, MainWindow};
@@ -130,17 +125,13 @@ pub fn show_toast(
 
 pub fn setup_window(
     config: Arc<Mutex<Config>>,
-    prefetched_supported: std::sync::Arc<Option<Vec<i32>>>,
     app_state: Arc<Mutex<AppState>>,
-    is_tuf: bool,
     shortcuts: Option<ShortcutHandle>,
 ) -> MainWindow {
     slint::set_xdg_app_id(crate::APP_ID)
         .map_err(|e| warn!("Couldn't set application ID: {e:?}"))
         .ok();
     let ui = MainWindow::new().expect("Couldn't create main window");
-    // propagate TUF flag to the UI so the sidebar can swap logo branding
-    ui.set_is_tuf(is_tuf);
     if let Err(e) = ui.window().show() {
         warn!("Couldn't show main window: {e:?}");
     }
@@ -149,13 +140,11 @@ pub fn setup_window(
     ui.set_sidebar_items_avilable(
         [
             // Needs to match the order of slint sidebar items
-            available.contains(&"xyz.ljones.Platform".to_string()),
-            available.contains(&"xyz.ljones.Aura".to_string()),
-            available.contains(&"xyz.ljones.Anime".to_string()),
-            available.contains(&"xyz.ljones.Slash".to_string()),
+            available.contains(&"xyz.ljones.Platform".to_string()), // System Control
+            // Keyboard & Battery: shown if either half has a backend
+            available.contains(&"xyz.ljones.Aura".to_string())
+                || available.contains(&"xyz.ljones.Platform".to_string()),
             available.contains(&"xyz.ljones.FanCurves".to_string()),
-            true,                                                   // GPU Configuration
-            available.contains(&"xyz.ljones.Platform".to_string()), // Battery Info
             true,                                                   // App Settings
             true,                                                   // About
         ]
@@ -174,20 +163,11 @@ pub fn setup_window(
         setup_system_page_callbacks(&ui, config.clone());
     }
     if available.contains(&"xyz.ljones.Aura".to_string()) {
-        setup_aura_page(&ui, config.clone(), prefetched_supported.as_ref().clone());
-    }
-    if available.contains(&"xyz.ljones.Anime".to_string()) {
-        setup_anime_page(&ui, config.clone());
-    }
-    if available.contains(&"xyz.ljones.Slash".to_string()) {
-        setup_slash_page(&ui, config.clone());
+        setup_keyboard_page(&ui, config.clone());
     }
     if available.contains(&"xyz.ljones.FanCurves".to_string()) {
         setup_fan_curve_page(&ui, config.clone());
     }
-
-    // Populate GPU page choices and callbacks
-    setup_gpu::setup_gpu_page(&ui);
 
     ui
 }

@@ -24,10 +24,4 @@ pub struct CliStart {
     /// indicate that the app was launched via autostart
     #[argh(switch)]
     pub autostart: bool,
-    /// set board name for testing, this will make ROGCC show only the keyboard page
-    #[argh(option)]
-    pub board_name: Option<String>,
-    /// put ROGCC in layout viewing mode - this is helpful for finding existing layouts that might match your laptop
-    #[argh(switch)]
-    pub layout_viewing: bool,
 }

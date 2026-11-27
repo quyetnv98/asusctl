@@ -34,9 +34,7 @@ pub(crate) struct WeakWindowController(Weak<Inner>);
 
 struct Inner {
     config: Arc<Mutex<Config>>,
-    prefetched_supported: Arc<Option<Vec<i32>>>,
     app_state: Arc<Mutex<AppState>>,
-    is_tuf: bool,
     shortcuts: OnceLock<ShortcutHandle>,
 }
 
@@ -46,17 +44,10 @@ struct WindowState {
 }
 
 impl WindowController {
-    pub fn new(
-        config: Arc<Mutex<Config>>,
-        prefetched_supported: Arc<Option<Vec<i32>>>,
-        app_state: Arc<Mutex<AppState>>,
-        is_tuf: bool,
-    ) -> Self {
+    pub fn new(config: Arc<Mutex<Config>>, app_state: Arc<Mutex<AppState>>) -> Self {
         Self(Arc::new(Inner {
             config,
-            prefetched_supported,
             app_state,
-            is_tuf,
             shortcuts: OnceLock::new(),
         }))
     }
@@ -107,9 +98,7 @@ impl WindowController {
         if state.ui.is_none() {
             let ui = setup_window(
                 self.0.config.clone(),
-                self.0.prefetched_supported.clone(),
                 self.0.app_state.clone(),
-                self.0.is_tuf,
                 self.0.shortcuts.get().cloned(),
             );
             let app_state = self.0.app_state.clone();

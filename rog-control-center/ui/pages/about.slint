@@ -24,7 +24,7 @@ export component PageAbout inherits VerticalLayout {
 
                 Text {
                     wrap: TextWrap.word-wrap;
-                    text: @tr("\nA powerful graphical interface for managing ASUS ROG, TUF, and ProArt laptops on Linux. It acts as the official GUI for the asusctl toolset, allowing for seamless hardware tuning without the command line.");
+                    text: @tr("\nPersonal ga502iu build of the asusctl GUI, trimmed for the ROG Zephyrus G15 GA502IU (Ryzen 4000 + GTX 1660 Ti).");
                 }
 
                 Text {
@@ -33,7 +33,8 @@ export component PageAbout inherits VerticalLayout {
                 }
 
                 Text {
-                    text: @tr("      • Performance: Switch power profiles and customize fan curves.\n      • Aura Sync: Control keyboard backlighting and LED effects.\n      • Battery Health: Set charge limits to extend battery longevity.\n      • Display: Toggle Panel Overdrive and refresh rates.\n      • AniMe Matrix: Control AniMe Matrix displays.");
+                    wrap: TextWrap.word-wrap;
+                    text: @tr("      • Performance: platform profiles, EPP and CPU/GPU fan curves.\n      • Keyboard: backlight brightness and power states.\n      • Battery: charge limit and battery health.\n      • Display: Panel Overdrive and POST boot sound.");
                 }
 
                 Text {
@@ -48,19 +49,11 @@ export component PageAbout inherits VerticalLayout {
 
                 Text {
                     font-weight: 900;
-                    text: @tr("Work in progress:");
-                }
-
-                Text {
-                    text: @tr("      • Theme the widgets\n      • Add a cpu/gpu temp/fan speed info bar\n      • Include fan speeds, temps in a bottom bar\n      • Screenpad controls\n      • ROG Ally specific settings");
-                }
-
-                Text {
-                    font-weight: 900;
                     text: @tr("License:");
                 }
 
                 Text {
+                    wrap: TextWrap.word-wrap;
                     text: @tr("      This project is open-source software licensed under the Mozilla Public License 2.0 (MPL-2.0).");
                 }
 
@@ -70,7 +63,8 @@ export component PageAbout inherits VerticalLayout {
                 }
 
                 Text {
-                    text: @tr("      Source Code: https://github.com/OpenGamingCollective/asusctl\n      Website: https://asus-linux.org/");
+                    wrap: TextWrap.word-wrap;
+                    text: @tr("      Upstream: https://github.com/OpenGamingCollective/asusctl\n      Website: https://asus-linux.org/");
                 }
             }
         }

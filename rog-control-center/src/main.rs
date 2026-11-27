@@ -1,5 +1,4 @@
 use std::env;
-use std::process::exit;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep};
 use std::time::Duration;
@@ -14,9 +13,7 @@ use rog_control_center::error::Result;
 use rog_control_center::notify::start_notifications;
 use rog_control_center::print_versions;
 use rog_control_center::shortcuts::EnableMode;
-use rog_control_center::slint::ComponentHandle;
 use rog_control_center::tray::init_tray;
-use rog_control_center::ui::setup_window;
 use rog_control_center::window::{WindowCommand, WindowController};
 use rog_control_center::zbus_proxies::{
     AppState, ROGCCZbus, ROGCCZbusProxyBlocking, ZBUS_IFACE, ZBUS_PATH,
@@ -131,34 +128,6 @@ fn main() -> Result<()> {
         config.start_fullscreen = false;
     }
 
-    let is_rog_ally = {
-        #[cfg(feature = "rog_ally")]
-        {
-            board_name == "RC71L" || board_name == "RC72L" || prod_family == "ROG Ally"
-        }
-        #[cfg(not(feature = "rog_ally"))]
-        {
-            false
-        }
-    };
-
-    let is_tuf = {
-        let b = board_name.to_lowercase();
-        let p = prod_family.to_lowercase();
-        b.contains("tuf") || p.contains("tuf")
-    };
-
-    #[cfg(feature = "rog_ally")]
-    if is_rog_ally {
-        config.notifications.enabled = false;
-        config.enable_tray_icon = false;
-        config.run_in_background = false;
-        config.startup_in_background = false;
-        config.start_fullscreen = true;
-        config.enable_autostart = false;
-        config.enable_global_shortcut = false;
-    }
-
     config.write();
 
     let enable_tray_icon = config.enable_tray_icon;
@@ -189,22 +158,9 @@ fn main() -> Result<()> {
         slint::init_translations!("/usr/share/locale/");
     }
 
-    // Prefetch supported Aura modes once at startup and move into the
-    // spawned UI thread so the UI uses a stable, immutable list.
-    let prefetched_supported: std::sync::Arc<Option<Vec<i32>>> = std::sync::Arc::new(
-        rt.block_on(rog_control_center::ui::setup_aura::prefetch_supported_basic_modes()),
-    );
+    let window = WindowController::new(config.clone(), app_state.clone());
 
-    let window = WindowController::new(
-        config.clone(),
-        prefetched_supported.clone(),
-        app_state.clone(),
-        is_tuf,
-    );
-
-    let shortcut_service = if is_rog_ally {
-        None
-    } else {
+    let shortcut_service = {
         let service = rog_control_center::shortcuts::start(rt.handle(), &window);
         let handle = service.handle();
         window.set_shortcuts(handle.clone());
@@ -227,61 +183,9 @@ fn main() -> Result<()> {
     }
 
     let shortcuts = shortcut_service.as_ref().map(|service| service.handle());
-    let handle = rt.handle().clone();
     thread::spawn(move || {
         let mut state = AppState::StartingUp;
-        let mut ally_ui = None;
         loop {
-            if is_rog_ally {
-                if ally_ui.is_none() {
-                    let _guard = handle.enter();
-                    let config_copy_2 = config.clone();
-                    let newui = setup_window(
-                        config.clone(),
-                        prefetched_supported.clone(),
-                        app_state.clone(),
-                        is_tuf,
-                        None,
-                    );
-                    newui.window().on_close_requested(move || {
-                        exit(0);
-                    });
-
-                    let ui_copy = newui.as_weak();
-                    newui
-                        .window()
-                        .set_rendering_notifier(move |s, _| {
-                            if let slint::RenderingState::BeforeRendering = s {
-                                let config = config_copy_2.clone();
-                                ui_copy
-                                    .upgrade_in_event_loop(move |w| {
-                                        let fullscreen =
-                                            config.lock().is_ok_and(|c| c.start_fullscreen);
-                                        if fullscreen && !w.window().is_fullscreen() {
-                                            w.window().set_fullscreen(fullscreen);
-                                        }
-                                    })
-                                    .ok();
-                            }
-                        })
-                        .ok();
-
-                    ally_ui = Some(newui);
-                }
-
-                if let Ok(app_state) = app_state.lock() {
-                    state = *app_state;
-                }
-
-                sleep(Duration::from_millis(300));
-                if state == AppState::QuitApp {
-                    window.request(WindowCommand::Quit);
-                    break;
-                }
-
-                continue;
-            }
-
             // save as a var, don't hold the lock the entire time or deadlocks happen
             if let Ok(app_state) = app_state.lock() {
                 state = *app_state;

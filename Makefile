@@ -16,7 +16,6 @@ APP_ID := org.opengamingcollective.rog-control-center
 BIN_C := asusctl
 BIN_D := asusd
 BIN_S := asus-shutdown
-BIN_U := asusd-user
 LEDCFG := aura_support.ron
 
 DESTDIR_REALPATH := $(if $(DESTDIR),$(shell realpath $(DESTDIR)),)
@@ -70,9 +69,6 @@ target/$(TARGET)/$(BIN_S): $(SRC)
 target/$(TARGET)/$(BIN_C): $(SRC)
 	$(MAKE) build
 
-target/$(TARGET)/$(BIN_U): $(SRC)
-	$(MAKE) build
-
 target/$(TARGET)/$(BIN_ROG): $(SRC)
 	$(MAKE) build
 
@@ -85,21 +81,17 @@ install-asus-shutdown: target/$(TARGET)/$(BIN_S)
 install-asusctl: target/$(TARGET)/$(BIN_C)
 	$(INSTALL_PROGRAM) "./target/$(TARGET)/$(BIN_C)" "$(DESTDIR)$(bindir)/$(BIN_C)"
 
-install-asusd_user: target/$(TARGET)/$(BIN_U)
-	$(INSTALL_PROGRAM) "./target/$(TARGET)/$(BIN_U)" "$(DESTDIR)$(bindir)/$(BIN_U)"
-
 install-rog_gui: target/$(TARGET)/$(BIN_ROG)
 	$(INSTALL_PROGRAM) "./target/$(TARGET)/$(BIN_ROG)" "$(DESTDIR)$(bindir)/$(BIN_ROG)"
 
-.PHONY: install-asusd install-asus-shutdown install-asusctl install-asusd_user install-rog_gui
+.PHONY: install-asusd install-asus-shutdown install-asusctl install-rog_gui
 
-install-program: install-asusd install-asus-shutdown install-asusctl install-asusd_user install-rog_gui
+install-program: install-asusd install-asus-shutdown install-asusctl install-rog_gui
 
 install-data-rog_gui: target/$(TARGET)/$(BIN_ROG)
 	$(INSTALL_DATA) "./rog-control-center/data/$(APP_ID).desktop" "$(DESTDIR)$(datarootdir)/applications/$(APP_ID).desktop"
 	$(INSTALL_DATA) "./rog-control-center/data/$(BIN_ROG).png" "$(DESTDIR)$(datarootdir)/icons/hicolor/512x512/apps/$(BIN_ROG).png"
 	$(INSTALL_DATA) "./rog-control-center/data/$(APP_ID).metainfo.xml" "$(DESTDIR)$(datarootdir)/metainfo/$(APP_ID).metainfo.xml"
-	cd rog-aura/data/layouts && find . -type f -name "*.ron" -exec $(INSTALL_DATA) "{}" "$(DESTDIR_REALPATH)$(datarootdir)/rog-gui/layouts/{}" \;
 	set -- $$(ls -t target/$(TARGET)/build/$(BIN_ROG)-*/out/translations/*/LC_MESSAGES/$(BIN_ROG).mo 2>/dev/null); \
 	if [ $$# -eq 0 ]; then \
 		echo "no compiled translations found, skipping locale install" >&2; \
@@ -129,16 +121,22 @@ install-data-asusd:
 	$(INSTALL_DATA) "./data/$(BIN_D).service" "$(DESTDIR)$(libdir)/systemd/system/$(BIN_D).service"
 	$(INSTALL_DATA) "./data/$(BIN_S).service" "$(DESTDIR)$(libdir)/systemd/system/$(BIN_S).service"
 
-	cd rog-anime/data && find "./anime" -type f -exec $(INSTALL_DATA) "{}" "$(DESTDIR_REALPATH)$(datarootdir)/asusd/{}" \;
+# Files installed by upstream builds that this GA502IU branch no longer ships.
+# Run `sudo make clean-legacy` once after switching to this branch.
+clean-legacy:
+	rm -f "$(DESTDIR)$(bindir)/asusd-user"
+	rm -f "$(DESTDIR)$(libdir)/systemd/user/asusd-user.service"
+	rm -rf "$(DESTDIR)$(datarootdir)/asusd/anime"
+	rm -rf "$(DESTDIR)$(datarootdir)/rog-gui/layouts"
 
-.PHONY: install-data-asusd install-data-asusd_user
+.PHONY: install-data-asusd clean-legacy
 
-install-data: install-data-asusd install-data-asusd_user install-data-rog_gui
+install-data: install-data-asusd install-data-rog_gui
 
 install: install-program install-data
 	$(INSTALL_DATA) "./LICENSE" "$(DESTDIR)$(datarootdir)/asusctl/LICENSE"
 
-uninstall:
+uninstall: clean-legacy
 	rm -f "$(DESTDIR)$(bindir)/$(BIN_ROG)"
 	rm -f "$(DESTDIR)$(datarootdir)/applications/$(APP_ID).desktop"
 	rm -f "$(DESTDIR)$(datarootdir)/applications/$(BIN_ROG).desktop"
@@ -149,7 +147,6 @@ uninstall:
 	rm -f "$(DESTDIR)$(bindir)/$(BIN_C)"
 	rm -f "$(DESTDIR)$(bindir)/$(BIN_D)"
 	rm -f "$(DESTDIR)$(bindir)/$(BIN_S)"
-	rm -f "$(DESTDIR)$(bindir)/$(BIN_U)"
 	rm -f "$(DESTDIR)$(libdir)/udev/rules.d/99-$(BIN_D).rules"
 	rm -f "$(DESTDIR)$(datarootdir)/asusd/$(LEDCFG)"
 	rm -f "$(DESTDIR)$(datarootdir)/dbus-1/system.d/$(BIN_D).conf"
@@ -201,7 +198,6 @@ ifeq ($(STRIP_BINARIES),1)
 	strip -s ./target/$(TARGET)/$(BIN_C)
 	strip -s ./target/$(TARGET)/$(BIN_D)
 	strip -s ./target/$(TARGET)/$(BIN_S)
-	strip -s ./target/$(TARGET)/$(BIN_U)
 	strip -s ./target/$(TARGET)/$(BIN_ROG)
 endif
 

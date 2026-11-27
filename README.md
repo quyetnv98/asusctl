@@ -1,5 +1,14 @@
 # asusctl for ASUS ROG
 
+> [!NOTE]
+> **`ga502iu` branch:** this is a personal fork trimmed for the ROG Zephyrus G15
+> **GA502IU** (Ryzen 4000 + GTX 1660 Ti, 0x1866 single-colour keyboard).
+> AniMe Matrix, Slash, SCSI/ROG Ally LEDs, XG Mobile, Screenpad, RGB keyboard
+> effects, GPU MUX/dGPU switching, PPT tuning and `asusd-user` have been
+> removed. What remains: platform profiles + EPP, fan curves, charge limit,
+> panel overdrive, POST boot sound, keyboard brightness and backlight power
+> states. Upstream: <https://github.com/OpenGamingCollective/asusctl>.
+
 <p align="center">
   <a href="https://ko-fi.com/neroreflex"><img src="extra/icons/ko-fi-button.svg" width="190" height="32" alt="Support me on Ko-fi" /></a>
   <a href="https://asus-linux.org/"><img src="extra/icons/rog-logo-button.svg" width="190" height="32" alt="Asus Linux Website" /></a>
@@ -191,19 +200,6 @@ For binary installations, remove `asusctl` using your distribution package manag
 ### Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and git hooks setup.
-
-### AniMe Matrix simulator
-
-An SDL2-based simulator is included for testing matrix display rendering without physical hardware.
-
-To compile and launch the simulator:
-
-```sh
-cargo build --package rog_simulators
-./target/debug/anime_sim
-```
-
-Restart `asusd` after starting the simulator to attach the service to the simulated display interface. Running the simulator on a laptop with a physical display redirects display output to the simulator window.
 
 ### Laptop support requests
 

@@ -1,24 +1,18 @@
 import { Palette, Button, VerticalBox } from "std-widgets.slint";
 import { AppSize } from "globals.slint";
-import { PageSystem, SystemPageData, AttrMinMax } from "pages/system.slint";
+import { PageSystem, SystemPageData } from "pages/system.slint";
 import { SideBar } from "widgets/sidebar.slint";
 import { PageAbout } from "pages/about.slint";
 import { PageFans } from "pages/fans.slint";
-import { PageAnime, AnimePageData } from "pages/anime.slint";
-import { PageSlash, SlashPageData } from "pages/slash.slint";
 import { RogItem } from "widgets/common.slint";
-import { PageAura } from "pages/aura.slint";
-import { PageGPU, GPUPageData } from "pages/gpu.slint";
-import { PageBattery } from "pages/battery.slint";
+import { PageKeyboardBattery, KeyboardPageData } from "pages/keyboard.slint";
 import { Node } from "widgets/graph.slint";
 export { Node }
 import { FanPageData, FanType, Profile } from "types/fan_types.slint";
 export { FanPageData, FanType, Profile }
-import { AuraPageData, AuraDevType, LaptopAuraPower, AuraPowerState, PowerZones, AuraEffect } from "types/aura_types.slint";
-export { AuraPageData, AuraDevType, LaptopAuraPower, AuraPowerState, PowerZones, AuraEffect }
 import { PageAppSettings, AppSettingsPageData, GlobalShortcutStatus } from "pages/app_settings.slint";
 
-export { AppSize, AttrMinMax, SystemPageData, AnimePageData, SlashPageData, AppSettingsPageData, GlobalShortcutStatus, GPUPageData }
+export { AppSize, SystemPageData, KeyboardPageData, AppSettingsPageData, GlobalShortcutStatus }
 
 export component MainWindow inherits Window {
     title: "ROG Control";
@@ -28,19 +22,13 @@ export component MainWindow inherits Window {
     default-font-weight: 400;
     icon: @image-url("../data/rog-control-center.png");
     in property <[bool]> sidebar_items_avilable: [
-        true,
-        true,
-        true,
-        true,
-        true,
-        true, // GPU Configuration
-        true, // Battery Info
+        true, // System Control
+        true, // Keyboard & Battery
+        true, // Fan Curves
         true, // App Settings
         true, // About
     ];
     private property <bool> show_notif;
-    // TODO: change if TUF on the logo in the menu on the main page
-    in property <bool> is_tuf: false;
     private property <bool> fade_cover;
     private property <bool> toast: false;
     private property <string> toast_text: "I show when something is waiting";
@@ -62,11 +50,6 @@ export component MainWindow inherits Window {
         show_notif = yes;
         fade_cover = yes;
     }
-    callback external_colour_change();
-    external_colour_change() => {
-        aura.external_colour_change();
-        aura.external_colour_change();
-    }
     min-height: AppSize.height;
     min-width: AppSize.width;
     background: Palette.alternate-background;
@@ -78,17 +61,12 @@ export component MainWindow inherits Window {
             side-bar := SideBar {
                 model: [
                     @tr("Menu1" => "System Control"),
-                    @tr("Menu2" => "Keyboard Aura"),
-                    @tr("Menu3" => "AniMe Matrix"),
-                    @tr("Menu4" => "Slash Lighting"),
+                    @tr("Menu2" => "Keyboard & Battery"),
                     @tr("Menu5" => "Fan Curves"),
-                    @tr("Menu6" => "GPU Configuration"),
-                    @tr("Menu9" => "Battery Info"),
                     @tr("Menu7" => "App Settings"),
                     @tr("Menu8" => "About"),
                 ];
                 available: root.sidebar_items_avilable;
-                is_tuf: root.is_tuf;
             }
 
             Button {
@@ -108,52 +86,24 @@ export component MainWindow inherits Window {
                 height: root.height;
             }
 
-            /*if(side-bar.current-item == 1):*/ aura := PageAura {
+            if(side-bar.current-item == 1): PageKeyboardBattery {
                 width: root.width - side-bar.width;
                 height: root.height;
-                visible: side-bar.current-item == 1;
             }
 
-            if(side-bar.current-item == 2): PageAnime {
+            if(side-bar.current-item == 2): fans := PageFans {
                 width: root.width - side-bar.width;
                 height: root.height;
-                visible: side-bar.current-item == 2;
             }
 
-            if(side-bar.current-item == 3): PageSlash {
+            if(side-bar.current-item == 3): PageAppSettings {
                 width: root.width - side-bar.width;
                 height: root.height;
-                visible: side-bar.current-item == 3;
             }
 
-            if(side-bar.current-item == 4): fans := PageFans {
+            if(side-bar.current-item == 4): PageAbout {
                 width: root.width - side-bar.width;
                 height: root.height;
-                visible: side-bar.current-item == 4;
-            }
-
-            if(side-bar.current-item == 5): PageGPU {
-                width: root.width - side-bar.width;
-                height: root.height;
-                visible: side-bar.current-item == 5;
-            }
-
-            if(side-bar.current-item == 6): PageBattery {
-                width: root.width - side-bar.width;
-                height: root.height;
-                visible: side-bar.current-item == 6;
-            }
-
-            if(side-bar.current-item == 7): PageAppSettings {
-                width: root.width - side-bar.width;
-                height: root.height;
-                visible: side-bar.current-item == 7;
-            }
-
-            if(side-bar.current-item == 8): PageAbout {
-                width: root.width - side-bar.width;
-                height: root.height;
-                visible: side-bar.current-item == 8;
             }
 
             if toast: Rectangle {
