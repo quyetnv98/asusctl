@@ -23,6 +23,7 @@ export component PageAppSettings inherits VerticalLayout {
         mainview := VerticalLayout {
             padding: 10px;
             spacing: 10px;
+            alignment: LayoutAlignment.start;
             SystemToggle {
                 text: @tr("Run in background after closing");
                 checked <=> AppSettingsPageData.run_in_background;
@@ -74,15 +75,29 @@ export component PageAppSettings inherits VerticalLayout {
                 }
             }
 
-            Text {
-                color: Palette.control-foreground;
-                wrap: TextWrap.word-wrap;
-                text: @tr("ROG key: in COSMIC Settings → Keyboard → Custom shortcuts, bind it to the command: rog-control-center --toggle");
-            }
+            // Hint box: same card style as the battery info on the Keyboard & Battery page
+            Rectangle {
+                background: Palette.alternate-background;
+                border-color: Palette.border;
+                border-width: 1px;
+                border-radius: 4px;
 
-            Text {
-                color: Palette.accent-background;
-                text: " WIP: some features like notifications are not complete";
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+                    Text {
+                        color: Palette.control-foreground;
+                        wrap: TextWrap.word-wrap;
+                        text: @tr("ROG Key: in COSMIC Settings → Keyboard → Custom shortcuts, bind it to the command:");
+                    }
+
+                    Text {
+                        color: Palette.control-foreground;
+                        font-family: "monospace";
+                        font-weight: 700;
+                        text: "rog-control-center --toggle";
+                    }
+                }
             }
         }
     }

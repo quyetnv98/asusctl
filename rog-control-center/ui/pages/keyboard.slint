@@ -113,6 +113,7 @@ export component PageKeyboardBattery inherits Rectangle {
 
                     VerticalLayout {
                         spacing: 6px;
+                        alignment: LayoutAlignment.start;
                         InfoRow {
                             label: @tr("Battery Health (Capacity):");
                             value: SystemPageData.battery_health + "%";
@@ -128,6 +129,14 @@ export component PageKeyboardBattery inherits Rectangle {
                     VerticalLayout {
                         spacing: 6px;
                         alignment: LayoutAlignment.start;
+                        if SystemPageData.charge_mode != -1: InfoRow {
+                            label: @tr("Charger:");
+                            value: SystemPageData.charge_mode == 1 ? @tr("AC adapter")
+                                : SystemPageData.charge_mode == 2 ? @tr("USB-C")
+                                : SystemPageData.charge_mode == 0 ? @tr("Not connected")
+                                : @tr("Unknown") + " (" + SystemPageData.charge_mode + ")";
+                        }
+
                         if SystemPageData.battery_power_consumption != -1.0: InfoRow {
                             label: @tr("Power Draw:");
                             value: Math.round(SystemPageData.battery_power_consumption * 10) / 10 + " W";

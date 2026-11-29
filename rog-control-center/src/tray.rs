@@ -143,7 +143,7 @@ impl ksni::Tray for AsusTray {
         use ksni::menu::*;
         vec![
             StandardItem {
-                label: "Open ROG Control Center".into(),
+                label: "ROG Control Center".into(),
                 icon_data: self.current_menu_icon.clone(),
                 activate: Box::new(move |s: &mut AsusTray| {
                     s.window.request(WindowCommand::Show);
@@ -153,7 +153,7 @@ impl ksni::Tray for AsusTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Quit ROG Control Center".into(),
+                label: "Quit".into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|s: &mut AsusTray| {
                     s.window.request(WindowCommand::Quit);

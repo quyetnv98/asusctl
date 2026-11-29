@@ -420,6 +420,11 @@ impl Device {
                     // Check connected displays to distinguish dGPU from iGPU.
                     // eDP-1 is the internal panel, always on iGPU.
                     let displays = find_connected_displays(device.syspath()).unwrap_or_default();
+                    // An AMD GPU wired to the internal panel is the APU's iGPU.
+                    // Its database name can still say "Radeon RX" (GA502IU:
+                    // "Renoir [Radeon RX Vega 6 ...]"), so the name heuristics
+                    // below must not override this.
+                    let amd_panel_igpu = is_amd_panel_igpu(&id, &displays);
                     if !displays.iter().any(|d| d == "eDP-1") {
                         trace!(
                             "Matched dGPU {id} at {:?} by checking display connections",
@@ -432,7 +437,7 @@ impl Device {
                             device.sysname()
                         );
                     }
-                    if !dgpu && id.starts_with(AMD_PCI_VENDOR) {
+                    if !dgpu && !amd_panel_igpu && id.starts_with(AMD_PCI_VENDOR) {
                         trace!(
                             "Found dGPU Device {id} without boot_vga attribute at {:?}",
                             device.sysname()
@@ -455,7 +460,7 @@ impl Device {
                             dgpu = !hwmon_path.exists();
                         }
                     }
-                    if !dgpu {
+                    if !dgpu && !amd_panel_igpu {
                         if let Some(label) = device.property_value("ID_MODEL_FROM_DATABASE") {
                             trace!(
                                 "Found ID_MODEL_FROM_DATABASE property {id} at {:?} : {label:?}",
@@ -488,6 +493,12 @@ impl Device {
 }
 
 // --- Utility functions ---
+
+/// True when `id` is an AMD GPU that drives the internal panel (`eDP-1`),
+/// i.e. the integrated graphics of an AMD APU.
+fn is_amd_panel_igpu(id: &str, displays: &[String]) -> bool {
+    id.starts_with(AMD_PCI_VENDOR) && displays.iter().any(|d| d == "eDP-1")
+}
 
 /// Check a device model or lspci label string for dGPU patterns.
 pub fn lspci_dgpu_check(label: &str) -> bool {
@@ -580,6 +591,14 @@ fn lookup_amdgpu_name(device_id: &str, revision: &str) -> Option<String> {
 pub fn get_gpu_names() -> (String, String) {
     let mut igpu = None;
     let mut dgpu = None;
+    // Use the same iGPU/dGPU decision as `Device::find` (panel connection
+    // first), and only fall back to name matching if that found nothing.
+    let found = Device::find().unwrap_or_default();
+    let dgpu_paths: Vec<PathBuf> = found
+        .iter()
+        .filter(|d| d.is_dgpu())
+        .map(|d| d.dev_path().clone())
+        .collect();
 
     if let Ok(mut enumerator) = udev::Enumerator::new()
         && enumerator.match_subsystem("pci").is_ok()
@@ -623,10 +642,14 @@ pub fn get_gpu_names() -> (String, String) {
                         model_name = "Unknown GPU".to_string();
                     }
 
-                    let is_dgpu = vendor.eq_ignore_ascii_case(NVIDIA_PCI_VENDOR)
-                        || model_name.contains("GeForce")
-                        || model_name.contains("Radeon RX")
-                        || model_name.contains("Discrete");
+                    let is_dgpu = if found.is_empty() {
+                        vendor.eq_ignore_ascii_case(NVIDIA_PCI_VENDOR)
+                            || model_name.contains("GeForce")
+                            || model_name.contains("Radeon RX")
+                            || model_name.contains("Discrete")
+                    } else {
+                        dgpu_paths.iter().any(|p| p == device.syspath())
+                    };
 
                     if is_dgpu {
                         dgpu = Some(model_name);
@@ -765,6 +788,17 @@ mod tests {
         let dir = TestDir::new("freq_empty");
         let dev = fake_active_device(dir.0.clone(), "1002:1638");
         assert_eq!(dev.get_freq_mhz(), None);
+    }
+
+    #[test]
+    fn amd_gpu_on_internal_panel_is_igpu() {
+        let panel = vec!["eDP-1".to_string(), "HDMI-A-1".to_string()];
+        let external = vec!["DP-1".to_string()];
+        // GA502IU: Renoir iGPU drives eDP-1, the GTX 1660 Ti only DP-1
+        assert!(is_amd_panel_igpu("1002:1636", &panel));
+        assert!(!is_amd_panel_igpu("1002:1636", &external));
+        assert!(!is_amd_panel_igpu("10DE:2191", &panel));
+        assert!(!is_amd_panel_igpu("10DE:2191", &external));
     }
 
     #[test]

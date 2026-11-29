@@ -81,6 +81,11 @@ pub fn setup_system_page(
     tokio::spawn(async move {
         let mut prev_ticks = rog_platform::cpu::read_cpu_ticks();
         let mut power = rog_platform::power::AsusPower::new().ok();
+        // `charge_mode` is read-only and changes with the charger, so poll it
+        // from sysfs alongside the battery stats instead of waiting on D-Bus.
+        let charge_mode_attr = rog_platform::asus_armoury::FirmwareAttributes::new()
+            .charge_mode()
+            .cloned();
         loop {
             let visible = app_state
                 .try_lock()
@@ -144,6 +149,11 @@ pub fn setup_system_page(
             };
             prev_ticks = curr_ticks;
 
+            let charge_mode = match charge_mode_attr.as_ref().map(|a| a.current_value()) {
+                Some(Ok(rog_platform::asus_armoury::AttrValue::Integer(v))) => v,
+                _ => -1,
+            };
+
             let success = handle.upgrade_in_event_loop(move |ui| {
                 let data = ui.global::<SystemPageData>();
                 if has_bat {
@@ -151,6 +161,7 @@ pub fn setup_system_page(
                     data.set_battery_power_consumption(consumption);
                     data.set_battery_status(status.into());
                     data.set_battery_time_estimate(estimate_str.into());
+                data.set_charge_mode(charge_mode);
                 } else {
                     data.set_battery_health(-1);
                 }

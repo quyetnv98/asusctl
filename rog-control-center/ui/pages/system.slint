@@ -47,6 +47,9 @@ export global SystemPageData {
     in-out property <float> battery_power_consumption: -1.0;
     in-out property <string> battery_status: "Unknown";
     in-out property <string> battery_time_estimate: "";
+    // asus-armoury `charge_mode` (read-only): 0 none, 1 AC adapter, 2 USB-C;
+    // -1 when the attribute is not available
+    in-out property <int> charge_mode: -1;
     in-out property <float> cpu_temp_val: -1.0;
     in-out property <float> gpu_temp_val: -1.0;
     in-out property <float> cpu_usage_val: -1.0;
